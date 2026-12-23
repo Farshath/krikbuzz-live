@@ -78,6 +78,19 @@ web_modules/
 .next
 out
 
+# General build output
+build/
+
+# Private credentials and keys
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+service-account*.json
+credentials.json
+secrets.*
+
 # Nuxt.js build / generate output
 .nuxt
 dist
