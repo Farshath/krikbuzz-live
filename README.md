@@ -8,8 +8,19 @@ Built for **AccioJob India AI Open Round 2**. The project is developed increment
 
 ## Current Development Status
 
-**Day 1 — Phase 2 & 2B: PostgreSQL Database Engineering, Migration, Seeding & Verification** (verified live)
+**Day 2 — Phase 3: Authentication, JWT & Role-Based Authorization** (implemented & verified)
 
+### Implemented in Phase 3
+- **Password hashing:** `argon2` (`argon2id`, OWASP baseline: `memoryCost: 19456`, `timeCost: 2`, `parallelism: 1`) in `server/src/utils/password.ts`
+- **JWT authentication:** HS256 signed/verified via `jsonwebtoken` with explicit algorithm restriction, `sub`, `iat`, `exp` (`1h`), `iss`, and `aud` in `server/src/utils/jwt.ts`
+- **Auth & RBAC middleware:** `requireAuth` (reads `Authorization: Bearer <token>`, fetches live user & role from PostgreSQL), `requireRole('admin')`, and `express-rate-limit` (`authRateLimiter`)
+- **API endpoints:** `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/auth/me`, and `GET /api/admin/status`
+- **Admin provisioning script:** `npm.cmd run auth:create-admin` (interactive hidden prompt, no public admin signup, never promotes existing fans)
+- **JWT env setup helper:** `npm.cmd run auth:setup-env` (generates 48 random bytes into ignored `server/.env` without printing values or overwriting existing keys)
+- **Frontend auth UI:** `/login` and `/signup` pages, `AuthLayout`, `AuthContext`, `useAuth`, `ProtectedRoute`, `FormInput`, `PasswordInput`, `LoadingButton`, header username/role display & logout
+- **In-memory session note:** Bearer tokens are held strictly in memory for Phase 3 (never stored in `localStorage`). Refreshing the page requires signing in again until cookie/session persistence is added.
+
+### Completed in Phase 2 & 2B
 - Live Neon PostgreSQL connectivity confirmed for both `DATABASE_URL` (pooled) and `DIRECT_URL` (direct)
 - Initial migration `20261224000000_init_cricket_schema` applied cleanly via `prisma migrate deploy` (`Database schema is up to date!`)
 - Idempotent seed executed twice: `2` teams (`CSKX`, `MTX`), `22` players (11 per team), `1` match (`demo`, `SCHEDULED`, `lastSequence: 0`), `1` match cycle, `2` initial innings (`NOT_STARTED`), `0` balls
@@ -169,13 +180,61 @@ Run all commands from the root directory:
 | `npm run db:check` | Verifies PostgreSQL connectivity, seed data, relationships, and migration state |
 | `npm run db:studio` | Opens Prisma Studio to browse database tables |
 
+## Authentication Setup & Usage
+
+Generate missing local JWT environment variables (never overwrites existing secrets):
+
+```bash
+npm.cmd run auth:setup-env
+```
+
+Provision an administrator account locally (hidden interactive prompt, never promotes existing fans):
+
+```bash
+npm.cmd run auth:create-admin
+```
+
+### Auth Environment Variables (`server/.env`)
+- `JWT_SECRET` — minimum 32 random bytes (generated locally with `crypto.randomBytes(48).toString('base64url')`)
+- `JWT_EXPIRES_IN` — token lifetime (default `1h`)
+- `JWT_ISSUER` — expected `iss` claim (default `krikbuzz-live`)
+- `JWT_AUDIENCE` — expected `aud` claim (default `krikbuzz-live-users`)
+
 ## Implemented API Endpoints
 
 | Method | Path | Auth | Status | Response |
 | --- | --- | --- | --- | --- |
 | `GET` | `/api/health` | Public | `200` | `{ "status": "ok" }` |
+| `POST` | `/api/auth/signup` | Public (rate limited) | `201` | `{ "token": "...", "user": { "id", "email", "name", "role": "fan" } }` |
+| `POST` | `/api/auth/login` | Public (rate limited) | `200` | `{ "token": "...", "user": { "id", "email", "name", "role": "fan" \| "admin" } }` |
+| `GET` | `/api/auth/me` | Bearer JWT | `200` | `{ "user": { "id", "email", "name", "role" } }` |
+| `GET` | `/api/admin/status` | Bearer JWT (`admin`) | `200` | `{ "status": "ok", "message": "Admin access verified", "user": { ... } }` |
+
+Send Bearer tokens on protected endpoints using:
+
+```http
+Authorization: Bearer <token>
+```
 
 Unknown routes return HTTP `404` with `{ "error": "Route not found" }`. Malformed JSON payloads return HTTP `400` with `{ "error": "Invalid JSON payload" }` without exposing stack traces.
+
+### Example Auth Requests
+
+```bash
+# Sign up (always assigns role "fan")
+curl -X POST http://localhost:5000/api/auth/signup \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Example User","email":"user@example.com","password":"ExamplePassword123!"}'
+
+# Log in
+curl -X POST http://localhost:5000/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"user@example.com","password":"ExamplePassword123!"}'
+
+# Fetch current authenticated profile
+curl http://localhost:5000/api/auth/me \
+  -H "Authorization: Bearer <YOUR_TOKEN>"
+```
 
 ## AI Usage Log
 

@@ -14,21 +14,27 @@
     "db:migrate": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "db:check": "tsx src/scripts/checkDatabase.ts",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "auth:setup-env": "tsx src/scripts/setupAuthEnv.ts",
+    "auth:create-admin": "tsx src/scripts/createAdmin.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
+    "argon2": "^0.45.3",
     "cors": "^2.8.5",
     "dotenv": "^16.5.0",
     "express": "^5.1.0",
+    "express-rate-limit": "^8.7.6",
     "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.3",
     "pg": "^8.23.1",
     "zod": "^3.24.4"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.1",
+    "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.15.3",
     "@types/pg": "^8.23.1",
     "@types/supertest": "^6.0.3",

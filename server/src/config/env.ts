@@ -47,3 +47,52 @@ export const env = {
   clientUrl: parsedEnv.data.CLIENT_URL,
   allowedOrigins,
 } as const;
+
+export interface JwtConfig {
+  secret: string;
+  expiresIn: string;
+  issuer: string;
+  audience: string;
+}
+
+const jwtEnvSchema = z.object({
+  JWT_SECRET: z
+    .string({ required_error: 'Missing required environment variable: JWT_SECRET' })
+    .min(32, 'JWT_SECRET must contain at least 32 characters'),
+  JWT_EXPIRES_IN: z.string().trim().min(1).default('1h'),
+  JWT_ISSUER: z.string().trim().min(1).default('krikbuzz-live'),
+  JWT_AUDIENCE: z.string().trim().min(1).default('krikbuzz-live-users'),
+});
+
+/**
+ * Validates and returns server-side JWT configuration lazily so non-auth checks
+ * (such as GET /api/health and unit tests) remain decoupled from production secrets.
+ * Never falls back to a hardcoded signing secret and never logs secret values.
+ */
+export function getJwtConfig(): JwtConfig {
+  loadServerEnv();
+
+  const secret = process.env.JWT_SECRET?.trim();
+  if (!secret) {
+    throw new Error('Missing required environment variable: JWT_SECRET');
+  }
+
+  const parsed = jwtEnvSchema.safeParse({
+    JWT_SECRET: secret,
+    JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN?.trim() || undefined,
+    JWT_ISSUER: process.env.JWT_ISSUER?.trim() || undefined,
+    JWT_AUDIENCE: process.env.JWT_AUDIENCE?.trim() || undefined,
+  });
+
+  if (!parsed.success) {
+    const names = parsed.error.issues.map((issue) => issue.path.join('.')).join(', ');
+    throw new Error(`Invalid JWT environment configuration: ${names}`);
+  }
+
+  return {
+    secret: parsed.data.JWT_SECRET,
+    expiresIn: parsed.data.JWT_EXPIRES_IN,
+    issuer: parsed.data.JWT_ISSUER,
+    audience: parsed.data.JWT_AUDIENCE,
+  };
+}

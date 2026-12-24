@@ -291,3 +291,40 @@ Backed by `UNIQUE(matchId, seq)`, PostgreSQL executes an index range scan (`WHER
 5. **`ON DELETE RESTRICT` across historical tables:** Favors data safety over convenience so accidental parent deletes cannot wipe delivery history.
 6. **Lazy `PrismaClient` initialization:** Keeps unit tests and `GET /api/health` completely decoupled from live database connectivity.
 7. **CommonJS output (`moduleFormat = "cjs"`):** Matches the existing `server/tsconfig.json` setup without needing invasive ESM migrations across tests and tooling.
+
+## Authentication & Authorization Architecture (Phase 3)
+
+```mermaid
+sequenceDiagram
+    participant C as React Client (In-Memory Token)
+    participant RL as Rate Limiter
+    participant Auth as Auth Controller & Service
+    participant DB as PostgreSQL (Prisma)
+
+    C->>RL: POST /api/auth/signup or /login
+    RL->>Auth: Zod .strict() validation
+    Auth->>DB: Query / insert user (Argon2id hash, role=FAN on signup)
+    DB-->>Auth: User record (no passwordHash returned)
+    Auth-->>C: 201/200 { token (HS256, 1h), user }
+
+    C->>Auth: GET /api/auth/me or /api/admin/status (Authorization: Bearer)
+    Auth->>Auth: Verify HS256 sig, exp, iss, aud
+    Auth->>DB: Fetch live user & role by sub
+    DB-->>Auth: Current user (401 if deleted)
+    Auth->>Auth: requireRole('admin') -> 403 for fan
+    Auth-->>C: 200 sanitized payload
+```
+
+### Security Decisions
+- **Password hashing:** `argon2` (`argon2id`, `memoryCost: 19456`, `timeCost: 2`, `parallelism: 1`). Passwords are never trimmed or truncated and support up to 128 characters.
+- **Timing-attack mitigation:** Login verifies against a lazily computed dummy Argon2id hash when an email does not exist, returning the same generic `401 Invalid email or password` error.
+- **JWT signing & verification:** Strictly pinned to `HS256` with server-side secret (`>= 32` random bytes), validating signature, `exp` (`1h`), `iss`, `aud`, and `sub`. Unsigned tokens (`alg: "none"`) are rejected.
+- **Server-enforced RBAC:** `signupSchema` uses Zod `.strict()` to reject unexpected fields like `role`; public signup always stores `FAN`. `requireAuth` fetches the live user and role from PostgreSQL on every protected request so deleted users lose access immediately and role changes apply without waiting for token expiry.
+- **Admin provisioning:** Handled exclusively via the local CLI script `npm.cmd run auth:create-admin` (hidden interactive prompt, never promotes existing fans, never exposed over HTTP).
+- **Rate limiting:** `express-rate-limit` protects `/api/auth/signup` and `/api/auth/login` against brute-force attempts (`HTTP 429`).
+- **Frontend token storage:** Tokens are stored strictly in React state / module memory (never `localStorage`). Refreshing the page requires logging in again until secure cookie-based session persistence is implemented.
+
+### Current Limitations
+- No refresh tokens or `HttpOnly` cookie persistence yet (page refresh clears in-memory session).
+- No email verification or password reset flow in this phase.
+- Automated auth tests use an isolated in-memory repository mock so live Neon data stays untouched.

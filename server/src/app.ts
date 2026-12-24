@@ -4,9 +4,14 @@ import helmet from 'helmet';
 import { env } from './config/env';
 import { errorHandler } from './middleware/error.middleware';
 import { notFoundHandler } from './middleware/notFound.middleware';
+import { createAdminRouter, createAuthRouter, type AuthRouterOptions } from './routes/auth.routes';
 import { healthRouter } from './routes/health.routes';
 
-export function createApp(): Express {
+export interface AppDependencies {
+  auth?: AuthRouterOptions;
+}
+
+export function createApp(deps: AppDependencies = {}): Express {
   const app = express();
 
   app.disable('x-powered-by');
@@ -39,6 +44,8 @@ export function createApp(): Express {
   }
 
   app.use('/api', healthRouter);
+  app.use('/api/auth', createAuthRouter(deps.auth));
+  app.use('/api/admin', createAdminRouter(deps.auth));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

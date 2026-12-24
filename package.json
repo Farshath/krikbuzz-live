@@ -27,7 +27,9 @@
     "db:migrate": "npm run db:migrate --workspace=server",
     "db:seed": "npm run db:seed --workspace=server",
     "db:check": "npm run db:check --workspace=server",
-    "db:studio": "npm run db:studio --workspace=server"
+    "db:studio": "npm run db:studio --workspace=server",
+    "auth:setup-env": "npm run auth:setup-env --workspace=server",
+    "auth:create-admin": "npm run auth:create-admin --workspace=server"
   },
   "devDependencies": {
     "@eslint/js": "^9.25.0",
