@@ -21,7 +21,13 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "npm run typecheck --workspace=client && npm run typecheck --workspace=server"
+    "typecheck": "npm run typecheck --workspace=client && npm run typecheck --workspace=server",
+    "db:generate": "npm run db:generate --workspace=server",
+    "db:validate": "npm run db:validate --workspace=server",
+    "db:migrate": "npm run db:migrate --workspace=server",
+    "db:seed": "npm run db:seed --workspace=server",
+    "db:check": "npm run db:check --workspace=server",
+    "db:studio": "npm run db:studio --workspace=server"
   },
   "devDependencies": {
     "@eslint/js": "^9.25.0",

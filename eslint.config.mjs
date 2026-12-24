@@ -11,6 +11,7 @@ export default tseslint.config(
       '**/dist/**',
       '**/build/**',
       '**/coverage/**',
+      'server/src/generated/**',
       'eslint.config.mjs',
     ],
   },

@@ -4,40 +4,58 @@ An AI-powered, real-time cricket match centre featuring live scoreboards, ball-b
 
 ## Competition Context
 
-Built for **AccioJob India AI Open Round 2**. The project is developed incrementally with a focus on clean architecture, strict TypeScript typing, automated contract testing, and maintainable code.
+Built for **AccioJob India AI Open Round 2**. The project is developed incrementally with a focus on clean architecture, strict TypeScript typing, relational database integrity, automated testing, and maintainable code.
 
 ## Current Development Status
 
-**Day 1 — Phase 1: Project Initialization & Environment Setup** (in place)
+**Day 1 — Phase 2 & 2B: PostgreSQL Database Engineering, Migration, Seeding & Verification** (verified live)
+
+- Live Neon PostgreSQL connectivity confirmed for both `DATABASE_URL` (pooled) and `DIRECT_URL` (direct)
+- Initial migration `20261224000000_init_cricket_schema` applied cleanly via `prisma migrate deploy` (`Database schema is up to date!`)
+- Idempotent seed executed twice: `2` teams (`CSKX`, `MTX`), `22` players (11 per team), `1` match (`demo`, `SCHEDULED`, `lastSequence: 0`), `1` match cycle, `2` initial innings (`NOT_STARTED`), `0` balls
+- `npm.cmd run db:check` passed (`Database verification: PASSED`)
+
+### Troubleshooting Note
+- An earlier `ENOTFOUND` error occurred due to local DNS resolution; once DNS resolution was fixed on the host machine, both pooled and direct Neon connections succeeded with `SELECT 1`. A transient `P1001` from Prisma's migration engine resolved on immediate retry.
 
 ### Implemented in Phase 1
 - npm workspaces monorepo (`client/` and `server/`) with a single root `package-lock.json`
 - Shared root tooling: ESLint (flat config), Prettier, TypeScript strict checking, `concurrently`
 - React + Vite + TypeScript + Tailwind CSS v4 frontend with React Router and a reusable Axios client
-- Responsive initialization page calling the real `GET /api/health` endpoint (with loading, connected, unavailable, and refresh states)
-- Node.js + Express 5 + TypeScript backend separated into `app.ts` and `server.ts` (using Node's `http.createServer` for future native WebSocket attachment)
+- Responsive initialization page calling the real `GET /api/health` endpoint
+- Node.js + Express 5 + TypeScript backend separated into `app.ts` and `server.ts`
 - `GET /api/health` endpoint returning HTTP `200` and exact payload `{ "status": "ok" }`
-- Environment validation via Zod, Helmet security headers, CORS configured from `CLIENT_URL`, JSON 404 responses, safe invalid-JSON error handling, and graceful shutdown
+- Environment validation via Zod, Helmet, CORS, JSON 404 responses, safe invalid-JSON error handling, and graceful shutdown
 - Automated Vitest + Supertest backend tests
 
+### Implemented in Phase 2
+- **Prisma ORM 7.10.1** installed inside the `server` workspace alongside `@prisma/client@7.10.1`, `@prisma/adapter-pg@7.10.1`, `pg`, and `@types/pg`
+- **Prisma 7 configuration** in `server/prisma.config.ts` loading `server/.env` reliably from either root or `server/`
+- **PostgreSQL driver adapter** (`@prisma/adapter-pg` + `pg.Pool`) with a lazy singleton Prisma Client in `server/src/config/database.ts` and graceful pool shutdown in `server/src/server.ts`
+- **Normalized relational schema** (`server/prisma/schema.prisma`) with 10 models (`User`, `Team`, `Player`, `Match`, `MatchCycle`, `Innings`, `Ball`, `Commentary`, `ChatMessage`, `InningsSummary`) and 7 enums
+- **Version-controlled initial migration** (`server/prisma/migrations/20261224000000_init_cricket_schema/migration.sql`) including PostgreSQL `CHECK` constraints and a cross-table trigger ensuring each ball's innings belongs to the same match
+- **Idempotent seed script** (`server/prisma/seed.ts`) creating **Chennai Strikers (`CSKX`)**, **Mumbai Titans (`MTX`)**, 22 fictional players, demo match `demo`, initial cycle `1`, and innings `1` and `2`
+- **Database verification script** (`server/src/scripts/checkDatabase.ts`) validating connectivity, counts, relationships, and applied migrations without exposing credentials
+- **Pure cricket domain helpers** (`server/src/utils/cricket.ts`) and unit tests (`server/tests/cricket.test.ts`, `server/tests/database.config.test.ts`)
+
 ### Planned for Later Phases (Not Implemented Yet)
-- PostgreSQL database connection & Prisma ORM migrations
 - Authentication & role-based authorization (`jsonwebtoken`, `bcrypt`)
 - Native WebSocket server (`ws`) for real-time updates
 - Ball-by-ball cricket match simulator & live scoreboard
+- Replay API (`GET /api/matches/:id/balls?since=<seq>`)
 - AI-generated commentary & match-based AI Q&A
 - Fan chat & interactive leaderboard
 - Cloud deployment
 
 ## Technology Stack
 
-### Installed in Phase 1
+### Installed
 - **Frontend:** React, Vite, TypeScript, Tailwind CSS v4 (`@tailwindcss/vite`), React Router, Axios, Lucide React
 - **Backend:** Node.js, Express 5, TypeScript, Zod, Helmet, CORS, dotenv
+- **Database & ORM:** PostgreSQL (Neon), Prisma ORM `7.10.1`, `@prisma/client@7.10.1`, `@prisma/adapter-pg@7.10.1`, `pg`, `@types/pg`
 - **Testing & Tooling:** npm workspaces, concurrently, tsx, ESLint, Prettier, Vitest, Supertest
 
 ### Planned Dependencies (Future Phases)
-- `prisma` and `@prisma/client` (PostgreSQL ORM)
 - `ws` and `@types/ws` (native WebSockets — intentionally used instead of Socket.IO)
 - `jsonwebtoken` and `@types/jsonwebtoken` (JWT authentication)
 - `bcrypt` and `@types/bcrypt` (password hashing)
@@ -47,6 +65,7 @@ Built for **AccioJob India AI Open Round 2**. The project is developed increment
 
 - **Node.js** `>= 20.0.0` (verified with `v24.18.0`)
 - **npm** `>= 10.0.0` (verified with `11.16.0`)
+- A **Neon PostgreSQL** project (or local PostgreSQL instance)
 
 ## Installation
 
@@ -56,7 +75,7 @@ Install all workspace dependencies from the repository root:
 npm install
 ```
 
-> **Windows PowerShell note:** If PowerShell execution policy blocks `npm.ps1`, run `npm.cmd install` (or run commands from Command Prompt).
+> **Windows PowerShell note:** If PowerShell execution policy blocks `npm.ps1`, use `npm.cmd` and `npx.cmd` instead (for example, `npm.cmd install`).
 
 ## Environment Configuration
 
@@ -68,8 +87,11 @@ Copy the example environment files before customizing local settings:
   NODE_ENV=development
   CLIENT_URL=http://localhost:5173
 
-  # Future phases (optional in Phase 1)
-  DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/krikbuzz_live?schema=public
+  # PostgreSQL / Neon database configuration
+  DATABASE_URL=postgresql://USER:PASSWORD@HOST-pooler.REGION.aws.neon.tech/DBNAME?sslmode=require
+  DIRECT_URL=postgresql://USER:PASSWORD@HOST.REGION.aws.neon.tech/DBNAME?sslmode=require
+
+  # Future phases
   JWT_SECRET=
   AI_PROVIDER=
   AI_API_KEY=
@@ -79,14 +101,49 @@ Copy the example environment files before customizing local settings:
   VITE_API_URL=http://localhost:5000/api
   ```
 
-Both apps have safe local defaults for Phase 1, and database/AI credentials are **not** required to start the app or run tests yet. Never commit `.env` files or secrets.
+### Neon Configuration Notes
+- **`DATABASE_URL`**: Use Neon's **pooled** connection string (contains `-pooler` in the hostname) for runtime Express queries through `@prisma/adapter-pg` and `pg.Pool`.
+- **`DIRECT_URL`**: Use Neon's **direct (unpooled)** connection string for Prisma CLI migrations (`prisma migrate deploy`) to avoid pooler limitations with DDL and advisory locks.
+- **TLS / SSL**: Keep TLS certificate verification enabled (`sslmode=require` or `sslmode=verify-full` for forward compatibility with `pg` v9 / `pg-connection-string` v3). Never disable TLS verification.
+- Never commit `server/.env` or expose credentials in logs, screenshots, or code.
+
+## Database Setup & Workflow
+
+Run all database commands from the repository root:
+
+1. **Validate the Prisma schema:**
+   ```bash
+   npm.cmd run db:validate
+   ```
+2. **Generate Prisma Client** (outputs CommonJS-compatible TypeScript client into `server/src/generated/prisma/`):
+   ```bash
+   npm.cmd run db:generate
+   ```
+3. **Apply version-controlled migrations** using `DIRECT_URL`:
+   ```bash
+   npm.cmd run db:migrate
+   ```
+4. **Seed the database** (idempotent — safe to run repeatedly):
+   ```bash
+   npm.cmd run db:seed
+   ```
+5. **Verify database connectivity, counts, relationships, and migration state:**
+   ```bash
+   npm.cmd run db:check
+   ```
+6. **Optional — inspect data visually in Prisma Studio:**
+   ```bash
+   npm.cmd run db:studio
+   ```
+
+> **Non-destructive policy:** Never run `prisma migrate reset` or `prisma db push` against a shared or production database. Always review SQL files under `server/prisma/migrations/` before deploying.
 
 ## Local Development
 
 Start both the frontend (`http://localhost:5173`) and backend (`http://localhost:5000`) concurrently from the root directory:
 
 ```bash
-npm run dev
+npm.cmd run dev
 ```
 
 ## Available npm Scripts
@@ -105,6 +162,12 @@ Run all commands from the root directory:
 | `npm run typecheck` | Runs strict TypeScript checks in both workspaces |
 | `npm run format` | Formats files using Prettier |
 | `npm run format:check` | Checks formatting with Prettier |
+| `npm run db:generate` | Generates Prisma Client into `server/src/generated/prisma` |
+| `npm run db:validate` | Validates `server/prisma/schema.prisma` |
+| `npm run db:migrate` | Applies pending migrations using `prisma migrate deploy` |
+| `npm run db:seed` | Runs the idempotent seed script (`server/prisma/seed.ts`) |
+| `npm run db:check` | Verifies PostgreSQL connectivity, seed data, relationships, and migration state |
+| `npm run db:studio` | Opens Prisma Studio to browse database tables |
 
 ## Implemented API Endpoints
 

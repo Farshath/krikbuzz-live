@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { createApp } from './app';
+import { disconnectDatabase } from './config/database';
 import { env } from './config/env';
 
 const app = createApp();
@@ -29,12 +30,23 @@ function shutdown(signal: string): void {
   forceExitTimer.unref();
 
   server.close((err) => {
-    if (err) {
-      console.error('[server] Error while closing HTTP server:', err.message);
-      process.exit(1);
-    }
-    console.log('[server] HTTP server closed cleanly.');
-    process.exit(0);
+    void (async () => {
+      try {
+        await disconnectDatabase();
+      } catch (dbErr) {
+        console.error(
+          '[server] Error while closing database pool:',
+          dbErr instanceof Error ? dbErr.message : 'Unknown error',
+        );
+      }
+
+      if (err) {
+        console.error('[server] Error while closing HTTP server:', err.message);
+        process.exit(1);
+      }
+      console.log('[server] HTTP server closed cleanly.');
+      process.exit(0);
+    })();
   });
 }
 

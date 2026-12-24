@@ -2,10 +2,23 @@ import path from 'node:path';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
-// Load server/.env reliably regardless of the working directory used to start the app.
-dotenv.config({
-  path: path.resolve(__dirname, '../../.env'),
-});
+let envLoaded = false;
+
+/**
+ * Loads server/.env reliably regardless of the working directory used to start the app.
+ * Safe to call multiple times; never overwrites already-set process environment variables.
+ */
+export function loadServerEnv(): void {
+  if (envLoaded) {
+    return;
+  }
+  dotenv.config({
+    path: path.resolve(__dirname, '../../.env'),
+  });
+  envLoaded = true;
+}
+
+loadServerEnv();
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
