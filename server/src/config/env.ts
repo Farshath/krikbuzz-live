@@ -24,6 +24,8 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   CLIENT_URL: z.string().trim().min(1).default('http://localhost:5173'),
+  SIMULATOR_ENABLED: z.enum(['true', 'false']).optional(),
+  SIMULATOR_INTERVAL_MS: z.coerce.number().int().min(100).max(60_000).default(2500),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);
@@ -39,13 +41,23 @@ const allowedOrigins = parsedEnv.data.CLIENT_URL.split(',')
   .map((origin) => origin.trim())
   .filter((origin) => origin.length > 0);
 
+const isTest = parsedEnv.data.NODE_ENV === 'test';
+// Enable the live demo simulator by default in development and production,
+// and disable it during automated test runs unless explicitly overridden.
+const simulatorEnabled =
+  parsedEnv.data.SIMULATOR_ENABLED !== undefined
+    ? parsedEnv.data.SIMULATOR_ENABLED === 'true'
+    : !isTest;
+
 export const env = {
   port: parsedEnv.data.PORT,
   nodeEnv: parsedEnv.data.NODE_ENV,
   isDevelopment: parsedEnv.data.NODE_ENV === 'development',
-  isTest: parsedEnv.data.NODE_ENV === 'test',
+  isTest,
   clientUrl: parsedEnv.data.CLIENT_URL,
   allowedOrigins,
+  simulatorEnabled,
+  simulatorIntervalMs: parsedEnv.data.SIMULATOR_INTERVAL_MS,
 } as const;
 
 export interface JwtConfig {

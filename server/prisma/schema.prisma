@@ -87,35 +87,39 @@ model User {
 }
 
 model Team {
-  id             String    @id @default(cuid())
+  id             String       @id @default(cuid())
   name           String
-  shortName      String    @unique
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  shortName      String       @unique
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
   players        Player[]
-  homeMatches    Match[]   @relation("MatchTeamA")
-  awayMatches    Match[]   @relation("MatchTeamB")
-  battingInnings Innings[] @relation("InningsBattingTeam")
-  bowlingInnings Innings[] @relation("InningsBowlingTeam")
+  homeMatches    Match[]      @relation("MatchTeamA")
+  awayMatches    Match[]      @relation("MatchTeamB")
+  battingInnings Innings[]    @relation("InningsBattingTeam")
+  bowlingInnings Innings[]    @relation("InningsBowlingTeam")
+  wonCycles      MatchCycle[] @relation("MatchCycleWinner")
 
   @@index([name])
   @@map("teams")
 }
 
 model Player {
-  id                String     @id @default(cuid())
-  name              String
-  teamId            String
-  role              PlayerRole
-  battingStyle      String
-  bowlingStyle      String
-  createdAt         DateTime   @default(now())
-  updatedAt         DateTime   @updatedAt
-  team              Team       @relation(fields: [teamId], references: [id], onDelete: Restrict)
-  ballsAsStriker    Ball[]     @relation("BallStriker")
-  ballsAsNonStriker Ball[]     @relation("BallNonStriker")
-  ballsAsBowler     Ball[]     @relation("BallBowler")
-  dismissals        Ball[]     @relation("BallDismissedPlayer")
+  id                  String     @id @default(cuid())
+  name                String
+  teamId              String
+  role                PlayerRole
+  battingStyle        String
+  bowlingStyle        String
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+  team                Team       @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  ballsAsStriker      Ball[]     @relation("BallStriker")
+  ballsAsNonStriker   Ball[]     @relation("BallNonStriker")
+  ballsAsBowler       Ball[]     @relation("BallBowler")
+  dismissals          Ball[]     @relation("BallDismissedPlayer")
+  inningsAsStriker    Innings[]  @relation("InningsStriker")
+  inningsAsNonStriker Innings[]  @relation("InningsNonStriker")
+  inningsAsBowler     Innings[]  @relation("InningsCurrentBowler")
 
   @@unique([teamId, name])
   @@index([teamId, role])
@@ -132,6 +136,7 @@ model Match {
   oversPerInnings Int           @default(20)
   currentInnings  Int           @default(1)
   lastSequence    Int           @default(0)
+  lastDeliveryAt  DateTime?
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
   teamA           Team          @relation("MatchTeamA", fields: [teamAId], references: [id], onDelete: Restrict)
@@ -147,16 +152,19 @@ model Match {
 }
 
 model MatchCycle {
-  id          String      @id @default(cuid())
-  matchId     String
-  cycleNumber Int
-  status      MatchStatus @default(SCHEDULED)
-  startedAt   DateTime?
-  completedAt DateTime?
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
-  match       Match       @relation(fields: [matchId], references: [id], onDelete: Restrict)
-  innings     Innings[]
+  id           String      @id @default(cuid())
+  matchId      String
+  cycleNumber  Int
+  status       MatchStatus @default(SCHEDULED)
+  result       String?
+  winnerTeamId String?
+  startedAt    DateTime?
+  completedAt  DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  match        Match       @relation(fields: [matchId], references: [id], onDelete: Restrict)
+  winnerTeam   Team?       @relation("MatchCycleWinner", fields: [winnerTeamId], references: [id], onDelete: Restrict)
+  innings      Innings[]
 
   @@unique([matchId, cycleNumber])
   @@index([matchId, status])
@@ -164,23 +172,30 @@ model MatchCycle {
 }
 
 model Innings {
-  id            String          @id @default(cuid())
-  matchCycleId  String
-  inningsNumber Int
-  battingTeamId String
-  bowlingTeamId String
-  totalRuns     Int             @default(0)
-  wickets       Int             @default(0)
-  legalBalls    Int             @default(0)
-  target        Int?
-  status        InningsStatus   @default(NOT_STARTED)
-  startedAt     DateTime?
-  completedAt   DateTime?
-  matchCycle    MatchCycle      @relation(fields: [matchCycleId], references: [id], onDelete: Restrict)
-  battingTeam   Team            @relation("InningsBattingTeam", fields: [battingTeamId], references: [id], onDelete: Restrict)
-  bowlingTeam   Team            @relation("InningsBowlingTeam", fields: [bowlingTeamId], references: [id], onDelete: Restrict)
-  balls         Ball[]
-  summary       InningsSummary?
+  id              String          @id @default(cuid())
+  matchCycleId    String
+  inningsNumber   Int
+  battingTeamId   String
+  bowlingTeamId   String
+  totalRuns       Int             @default(0)
+  wickets         Int             @default(0)
+  legalBalls      Int             @default(0)
+  target          Int?
+  status          InningsStatus   @default(NOT_STARTED)
+  strikerId       String?
+  nonStrikerId    String?
+  currentBowlerId String?
+  isFreeHit       Boolean         @default(false)
+  startedAt       DateTime?
+  completedAt     DateTime?
+  matchCycle      MatchCycle      @relation(fields: [matchCycleId], references: [id], onDelete: Restrict)
+  battingTeam     Team            @relation("InningsBattingTeam", fields: [battingTeamId], references: [id], onDelete: Restrict)
+  bowlingTeam     Team            @relation("InningsBowlingTeam", fields: [bowlingTeamId], references: [id], onDelete: Restrict)
+  striker         Player?         @relation("InningsStriker", fields: [strikerId], references: [id], onDelete: Restrict)
+  nonStriker      Player?         @relation("InningsNonStriker", fields: [nonStrikerId], references: [id], onDelete: Restrict)
+  currentBowler   Player?         @relation("InningsCurrentBowler", fields: [currentBowlerId], references: [id], onDelete: Restrict)
+  balls           Ball[]
+  summary         InningsSummary?
 
   @@unique([matchCycleId, inningsNumber])
   @@index([matchCycleId, status])
@@ -190,31 +205,35 @@ model Innings {
 }
 
 model Ball {
-  id                String      @id @default(cuid())
-  matchId           String
-  inningsId         String
-  seq               Int
-  overNumber        Int
-  ballNumber        Int
-  strikerId         String
-  nonStrikerId      String
-  bowlerId          String
-  batterRuns        Int         @default(0)
-  extraRuns         Int         @default(0)
-  extraType         ExtraType   @default(NONE)
-  totalRuns         Int         @default(0)
-  isLegal           Boolean     @default(true)
-  isWicket          Boolean     @default(false)
-  wicketType        WicketType?
-  dismissedPlayerId String?
-  createdAt         DateTime    @default(now())
-  match             Match       @relation(fields: [matchId], references: [id], onDelete: Restrict)
-  innings           Innings     @relation(fields: [inningsId], references: [id], onDelete: Restrict)
-  striker           Player      @relation("BallStriker", fields: [strikerId], references: [id], onDelete: Restrict)
-  nonStriker        Player      @relation("BallNonStriker", fields: [nonStrikerId], references: [id], onDelete: Restrict)
-  bowler            Player      @relation("BallBowler", fields: [bowlerId], references: [id], onDelete: Restrict)
-  dismissedPlayer   Player?     @relation("BallDismissedPlayer", fields: [dismissedPlayerId], references: [id], onDelete: Restrict)
-  commentary        Commentary?
+  id                   String      @id @default(cuid())
+  matchId              String
+  inningsId            String
+  seq                  Int
+  overNumber           Int
+  ballNumber           Int
+  strikerId            String
+  nonStrikerId         String
+  bowlerId             String
+  batterRuns           Int         @default(0)
+  extraRuns            Int         @default(0)
+  extraType            ExtraType   @default(NONE)
+  totalRuns            Int         @default(0)
+  isLegal              Boolean     @default(true)
+  isWicket             Boolean     @default(false)
+  isFreeHit            Boolean     @default(false)
+  wicketType           WicketType?
+  dismissedPlayerId    String?
+  scoreRunsAfter       Int         @default(0)
+  scoreWicketsAfter    Int         @default(0)
+  scoreLegalBallsAfter Int         @default(0)
+  createdAt            DateTime    @default(now())
+  match                Match       @relation(fields: [matchId], references: [id], onDelete: Restrict)
+  innings              Innings     @relation(fields: [inningsId], references: [id], onDelete: Restrict)
+  striker              Player      @relation("BallStriker", fields: [strikerId], references: [id], onDelete: Restrict)
+  nonStriker           Player      @relation("BallNonStriker", fields: [nonStrikerId], references: [id], onDelete: Restrict)
+  bowler               Player      @relation("BallBowler", fields: [bowlerId], references: [id], onDelete: Restrict)
+  dismissedPlayer      Player?     @relation("BallDismissedPlayer", fields: [dismissedPlayerId], references: [id], onDelete: Restrict)
+  commentary           Commentary?
 
   // Compound unique constraint powers ordered replay: GET /api/matches/:id/balls?since=<seq>
   // Intentionally NO unique constraint on (inningsId, overNumber, ballNumber) so multiple wides/no-balls are allowed.

@@ -8,9 +8,25 @@ Built for **AccioJob India AI Open Round 2**. The project is developed increment
 
 ## Current Development Status
 
-**Day 2 — Phase 3: Authentication, JWT & Role-Based Authorization** (implemented & verified)
+**Day 2 — Phase 4: Cricket Simulation Engine, Match APIs & Transactional Delivery Persistence** (implemented & verified live)
 
-### Implemented in Phase 3
+### Implemented in Phase 4
+- **Additive Prisma migration (`20261224160000_add_simulator_state_fields`):** added `matches.lastDeliveryAt`, `match_cycles.result` & `winnerTeamId`, `innings` active batter/bowler & `isFreeHit` state, and `balls` immutable `scoreAfter` snapshots + `isFreeHit`
+- **Pure cricket engine (`server/src/simulator/`):** weighted delivery generator (11 outcomes, injectable RNG), integer-based scoring engine (overs, CRR, RRR, SR, economy, extras & bowler attribution), strike rotation, bowling rotation (no consecutive overs, max 4 overs in T20), innings/match lifecycle manager, typed post-commit event publisher (`match_start`, `ball`, `innings_end`, `match_end`), and drift-aware non-overlapping scheduler (`2500ms` default)
+- **Transactional persistence (`server/src/services/simulator.service.ts`):** row-level `SELECT ... FOR UPDATE` lock on `matches` prevents duplicate `seq` across concurrent ticks, admin calls, and multiple processes; static team rosters cached outside the transaction for low WAN latency
+- **REST APIs:** `GET /api/matches`, `GET /api/matches/:id/balls?since=<seq>`, `GET /api/matches/:id/scoreboard`, and admin-only `POST /api/matches/:id/simulate`
+- **Automatic continuous demo:** `demo` match automatically initializes, plays both innings, records results, rolls over to `MatchCycle + 1`, and preserves monotonic `lastSequence` across cycles and restarts
+
+### Implemented Cricket Rules (and Simplified Scope Notes)
+- All 11 delivery outcomes: dot, 1, 2, 3, 4, 6, wicket (`BOWLED`, `CAUGHT`, `LBW`, `RUN_OUT`), wide, no-ball, bye, leg-bye
+- Integer `legalBalls` arithmetic only; overs formatted via `Math.floor(legalBalls / 6) + '.' + (legalBalls % 6)`
+- Wides and no-balls do not increment `legalBalls`; byes and leg-byes increment `legalBalls` and are not charged to the bowler
+- Free-hit state persists after a no-ball and restricts dismissals to `RUN_OUT`
+- Run-outs are not credited to the bowler; wides do not count as balls faced
+- No bowler bowls consecutive overs; T20 cap is 4 overs (24 legal balls) per bowler
+- **Simplified rules:** tied matches end as `"Match tied"` (no super over); standard wides carry a 1-run penalty with 0 completed running runs
+
+### Completed in Phase 3
 - **Password hashing:** `argon2` (`argon2id`, OWASP baseline: `memoryCost: 19456`, `timeCost: 2`, `parallelism: 1`) in `server/src/utils/password.ts`
 - **JWT authentication:** HS256 signed/verified via `jsonwebtoken` with explicit algorithm restriction, `sub`, `iat`, `exp` (`1h`), `iss`, and `aud` in `server/src/utils/jwt.ts`
 - **Auth & RBAC middleware:** `requireAuth` (reads `Authorization: Bearer <token>`, fetches live user & role from PostgreSQL), `requireRole('admin')`, and `express-rate-limit` (`authRateLimiter`)
@@ -200,6 +216,10 @@ npm.cmd run auth:create-admin
 - `JWT_ISSUER` — expected `iss` claim (default `krikbuzz-live`)
 - `JWT_AUDIENCE` — expected `aud` claim (default `krikbuzz-live-users`)
 
+### Simulator Environment Variables (`server/.env`)
+- `SIMULATOR_ENABLED` — `true` (default in development/production) or `false` (automatically disabled in `NODE_ENV=test`)
+- `SIMULATOR_INTERVAL_MS` — target delivery cadence in milliseconds (default `2500`, keeping delivery pace under the 3-second requirement)
+
 ## Implemented API Endpoints
 
 | Method | Path | Auth | Status | Response |
@@ -209,6 +229,10 @@ npm.cmd run auth:create-admin
 | `POST` | `/api/auth/login` | Public (rate limited) | `200` | `{ "token": "...", "user": { "id", "email", "name", "role": "fan" \| "admin" } }` |
 | `GET` | `/api/auth/me` | Bearer JWT | `200` | `{ "user": { "id", "email", "name", "role" } }` |
 | `GET` | `/api/admin/status` | Bearer JWT (`admin`) | `200` | `{ "status": "ok", "message": "Admin access verified", "user": { ... } }` |
+| `GET` | `/api/matches` | Public | `200` | `{ "matches": [ { "id": "demo", ... } ] }` |
+| `GET` | `/api/matches/:id/balls?since=<seq>` | Public | `200` | `{ "balls": [ { "type": "ball", "seq": 1, ... } ] }` |
+| `GET` | `/api/matches/:id/scoreboard` | Public | `200` | Full database-backed scoreboard snapshot |
+| `POST` | `/api/matches/:id/simulate` | Bearer JWT (`admin`) | `201` | Single committed `ball` event DTO |
 
 Send Bearer tokens on protected endpoints using:
 

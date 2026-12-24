@@ -328,3 +328,15 @@ sequenceDiagram
 - No refresh tokens or `HttpOnly` cookie persistence yet (page refresh clears in-memory session).
 - No email verification or password reset flow in this phase.
 - Automated auth tests use an isolated in-memory repository mock so live Neon data stays untouched.
+
+## Cricket Simulation & Transactional Persistence (Phase 4)
+
+- **Additive schema extensions (`20261224160000_add_simulator_state_fields`):**
+  - `matches.lastDeliveryAt` — tracks last committed delivery timestamp.
+  - `match_cycles.result` & `winnerTeamId` — persists historical cycle outcomes.
+  - `innings.strikerId`, `nonStrikerId`, `currentBowlerId`, `isFreeHit` — enables instant restart recovery without scanning historic archives.
+  - `balls.isFreeHit`, `scoreRunsAfter`, `scoreWicketsAfter`, `scoreLegalBallsAfter` — stores immutable per-delivery score snapshots so `GET /api/matches/:id/balls?since=<seq>` runs as a single indexed range scan.
+- **Pure engine vs. infrastructure separation:** All cricket math, weighted delivery generation, strike/bowling rotation, and innings transitions live in pure functions under `server/src/simulator/` with injectable RNG and zero database dependencies.
+- **Multi-process concurrency safety:** Each delivery executes inside a short Prisma transaction starting with `SELECT ... FROM "matches" WHERE "id" = $1 FOR UPDATE`. Concurrent scheduler ticks, admin `POST /api/matches/:id/simulate` requests, and multiple backend processes serialize safely without duplicate sequence allocation or score drift.
+- **Post-commit event publication:** `MatchEventPublisher` emits typed `match_start`, `ball`, `innings_end`, and `match_end` events strictly **after** transaction commit. Phase 5's native WebSocket (`ws`) server will subscribe directly to this publisher (and multi-instance deployments can plug in Redis Pub/Sub or PostgreSQL `LISTEN/NOTIFY`).
+- **Performance tuning:** Static team rosters are cached outside the write transaction to minimize remote WAN round-trips to Neon PostgreSQL; measured delivery cadence dropped from `~5495ms` avg (nested includes inside TX) to `~1211ms` avg / `1492ms` max under catch-up testing.

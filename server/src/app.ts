@@ -6,9 +6,11 @@ import { errorHandler } from './middleware/error.middleware';
 import { notFoundHandler } from './middleware/notFound.middleware';
 import { createAdminRouter, createAuthRouter, type AuthRouterOptions } from './routes/auth.routes';
 import { healthRouter } from './routes/health.routes';
+import { createMatchRouter, type MatchRouterOptions } from './routes/match.routes';
 
 export interface AppDependencies {
   auth?: AuthRouterOptions;
+  matches?: MatchRouterOptions;
 }
 
 export function createApp(deps: AppDependencies = {}): Express {
@@ -46,6 +48,13 @@ export function createApp(deps: AppDependencies = {}): Express {
   app.use('/api', healthRouter);
   app.use('/api/auth', createAuthRouter(deps.auth));
   app.use('/api/admin', createAdminRouter(deps.auth));
+  app.use(
+    '/api/matches',
+    createMatchRouter({
+      ...deps.matches,
+      authService: deps.matches?.authService ?? deps.auth?.authService,
+    }),
+  );
 
   app.use(notFoundHandler);
   app.use(errorHandler);
