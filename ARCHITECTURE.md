@@ -338,5 +338,52 @@ sequenceDiagram
   - `balls.isFreeHit`, `scoreRunsAfter`, `scoreWicketsAfter`, `scoreLegalBallsAfter` — stores immutable per-delivery score snapshots so `GET /api/matches/:id/balls?since=<seq>` runs as a single indexed range scan.
 - **Pure engine vs. infrastructure separation:** All cricket math, weighted delivery generation, strike/bowling rotation, and innings transitions live in pure functions under `server/src/simulator/` with injectable RNG and zero database dependencies.
 - **Multi-process concurrency safety:** Each delivery executes inside a short Prisma transaction starting with `SELECT ... FROM "matches" WHERE "id" = $1 FOR UPDATE`. Concurrent scheduler ticks, admin `POST /api/matches/:id/simulate` requests, and multiple backend processes serialize safely without duplicate sequence allocation or score drift.
-- **Post-commit event publication:** `MatchEventPublisher` emits typed `match_start`, `ball`, `innings_end`, and `match_end` events strictly **after** transaction commit. Phase 5's native WebSocket (`ws`) server will subscribe directly to this publisher (and multi-instance deployments can plug in Redis Pub/Sub or PostgreSQL `LISTEN/NOTIFY`).
+- **Post-commit event publication:** `MatchEventPublisher` emits typed `match_start`, `ball`, `innings_end`, and `match_end` events strictly **after** transaction commit.
 - **Performance tuning:** Static team rosters are cached outside the write transaction to minimize remote WAN round-trips to Neon PostgreSQL; measured delivery cadence dropped from `~5495ms` avg (nested includes inside TX) to `~1211ms` avg / `1492ms` max under catch-up testing.
+
+## Real-Time Native WebSocket Architecture (Phase 5)
+
+```mermaid
+flowchart LR
+    Sim["Simulator / Admin POST /simulate"] --> TX["Prisma $transaction (FOR UPDATE)"]
+    TX -- "After COMMIT" --> Pub["MatchEventPublisher (1 shared listener)"]
+    Pub --> Hub["ws Server (/ws?matchId&since)"]
+    Hub -- "Serialize ONCE" --> Room["MatchRoomManager (Map<matchId, Set>)"]
+    Room --> C1["Fan 1 (ws)"]
+    Room --> C2["Fan 2 (ws)"]
+    Room --> C50["Fan 50 (ws)"]
+```
+
+### Reconnection & Race-Safe Replay Sequence
+
+```mermaid
+sequenceDiagram
+    participant Client as React Client (useMatchSocket)
+    participant WS as ws Server (/ws)
+    participant DB as PostgreSQL (balls)
+
+    Client->>WS: Connect /ws?matchId=demo&since=103
+    WS->>WS: Register in room with mode='REPLAYING'
+    Note over WS: Any live balls (e.g. 107) buffer in liveBuffer
+    WS->>DB: Capture boundary lastSequence (106)
+    WS->>DB: Paginated scan seq > 103 AND seq <= 106
+    DB-->>WS: Balls [104, 105, 106]
+    WS-->>Client: Send 104, 105, 106
+    WS->>WS: Drain liveBuffer sorted, skip dupes, recover any gap
+    WS-->>Client: Send 107
+    WS->>WS: Flip mode='LIVE' atomically (no await gap)
+    WS-->>Client: Stream live 108, 109...
+```
+
+### Reliability, Limits & Scaling
+- **Heartbeat:** Single shared 25-second ping/pong interval (`unref()`'d) terminates dead clients and removes empty rooms.
+- **Backpressure:** Outgoing `bufferedAmount` cap (`1 MiB`), replay page size (`100`), live buffer cap (`500`), incoming payload cap (`1 KiB`), and bounded replay concurrency (`10`). Slow clients close cleanly with code `1013` so they reconnect and replay from their last cursor without blocking the room.
+- **Burst protection:** Coalesced `matchExists` cache (60s TTL) and `knownLatestSeq` fast path eliminate redundant upgrade DB queries during 50-client bursts (preventing `pg.Pool` starvation of the simulator).
+- **Verified localhost 50-client benchmark (Phase 5B):** `1000/1000` deliveries received, `0` missing, `0` duplicates, `0` out-of-order, min `0ms`, avg `1.78ms`, median `2ms`, P95 `4ms`, P99 `5ms`, max `5ms` (`100%` within `1000ms`).
+- **Simulator timing investigation (Phase 5B):**
+  - The earlier `min=0ms` reading was caused by a bug in `testWebSocketLoad.ts` (`Math.min(...intervals, 0)` forced `min <= 0`). Fixed to compute real `min`, `median`, `p95`, `>3000ms`, and `zero` counts.
+  - `SimulatorScheduler` now uses monotonic `performance.now()`, targets `2000ms` by default, subtracts tick processing time, and applies a `250ms` overrun floor (avoiding both `+1000ms` artificial penalties and `0ms` bursts).
+  - `simulator.service.ts` caches active-innings history in memory validated against the locked DB snapshot (`legalBalls`, `wickets`, `totalRuns`), preventing redundant `ball.findMany` transfers in single-instance operation while staying safe across multi-process writes.
+  - A 200-delivery post-commit ring buffer in `websocketServer.ts` serves short-lag reconnects and mid-tick bursts in `<1ms` without contending with the simulator's Neon `pg.Pool`.
+  - Pure generation CPU averages `0.09ms` (max `0.32ms`); median steady-state commit interval is `2048ms` (`zero=0`), with occasional WAN spikes to remote Neon PostgreSQL (`>3000ms` during remote serverless latency bursts) that should be re-verified once co-located in the same cloud region.
+- **Single-instance limitation & future scaling:** Room state and `MatchEventPublisher` are in-process. Horizontal scaling across multiple backend instances requires plugging Redis Pub/Sub (or PostgreSQL `LISTEN/NOTIFY`) into `MatchEventPublisher` so every instance fans out committed deliveries to its local sockets.

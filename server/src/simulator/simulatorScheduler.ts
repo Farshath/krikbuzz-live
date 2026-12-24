@@ -1,3 +1,15 @@
+import { performance } from 'node:perf_hooks';
+
+export interface SchedulerTickMetrics {
+  scheduledAtMs: number;
+  startedAtMs: number;
+  completedAtMs: number;
+  tickDurationMs: number;
+  commitToCommitIntervalMs: number | null;
+  driftMs: number;
+  nextDelayMs: number;
+}
+
 export interface SimulatorSchedulerOptions {
   matchId: string;
   intervalMs: number;
@@ -6,14 +18,14 @@ export interface SimulatorSchedulerOptions {
   setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
   clearTimer?: (handle: ReturnType<typeof setTimeout>) => void;
   onError?: (error: unknown) => void;
-  onTickMeasured?: (elapsedSinceLastCommitMs: number | null) => void;
+  onTickMeasured?: (elapsedSinceLastCommitMs: number | null, metrics?: SchedulerTickMetrics) => void;
 }
 
 /**
  * Drift-aware, non-overlapping scheduler for the always-live demo match.
- * - Never overlaps async ticks.
- * - Measures actual committed delivery intervals against target cadence.
- * - Backs off briefly on transient DB errors instead of crashing the server.
+ * - Uses high-resolution monotonic timing (performance.now()) for accurate intervals.
+ * - Accounts for tick processing duration when scheduling the next delivery.
+ * - Never triggers uncontrolled 0ms catch-up bursts after a slow DB transaction.
  * - Prevents duplicate timers during hot reloads or repeated start() calls.
  */
 export class SimulatorScheduler {
@@ -26,11 +38,11 @@ export class SimulatorScheduler {
   private running = false;
   private tickInFlight = false;
   private lastCommitTimeMs: number | null = null;
-  private nextTargetMs: number | null = null;
+  private scheduledAtMs: number | null = null;
 
   constructor(options: SimulatorSchedulerOptions) {
     this.options = options;
-    this.now = options.now ?? (() => Date.now());
+    this.now = options.now ?? (() => performance.now());
     this.setTimer = options.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
     this.clearTimer = options.clearTimer ?? ((handle) => clearTimeout(handle));
   }
@@ -44,7 +56,7 @@ export class SimulatorScheduler {
       return;
     }
     this.running = true;
-    this.nextTargetMs = this.now() + initialDelayMs;
+    this.scheduledAtMs = this.now() + initialDelayMs;
     this.scheduleNext(initialDelayMs);
   }
 
@@ -54,7 +66,7 @@ export class SimulatorScheduler {
       this.clearTimer(this.timer);
       this.timer = null;
     }
-    this.nextTargetMs = null;
+    this.scheduledAtMs = null;
   }
 
   private scheduleNext(delayMs: number): void {
@@ -78,22 +90,38 @@ export class SimulatorScheduler {
     this.tickInFlight = true;
     let delayMs = this.options.intervalMs;
 
+    const tickStartedAt = this.now();
+    const scheduledAt = this.scheduledAtMs ?? tickStartedAt;
+
     try {
       await this.options.tick();
-      const committedAt = this.now();
-      const elapsed = this.lastCommitTimeMs === null ? null : committedAt - this.lastCommitTimeMs;
-      this.lastCommitTimeMs = committedAt;
-      this.options.onTickMeasured?.(elapsed);
+      const completedAt = this.now();
+      const tickDurationMs = Math.max(0, completedAt - tickStartedAt);
+      const elapsed = this.lastCommitTimeMs === null ? null : completedAt - this.lastCommitTimeMs;
+      const driftMs = tickStartedAt - scheduledAt;
 
-      // Drift-aware next target so slow DB round-trips don't stretch intervals unnecessarily.
-      const baseTarget = (this.nextTargetMs ?? committedAt) + this.options.intervalMs;
-      this.nextTargetMs = baseTarget < committedAt ? committedAt : baseTarget;
-      delayMs = Math.max(100, this.nextTargetMs - committedAt);
+      // Subtract processing time from the target interval so steady cadence stays at ~intervalMs.
+      // When a transaction exceeds intervalMs, use a small 250ms cooperative floor so we avoid
+      // adding an artificial +1000ms penalty AND avoid hammering the DB with 0ms bursts.
+      const minOverrunFloorMs = Math.min(this.options.intervalMs, 250);
+      delayMs = Math.max(minOverrunFloorMs, this.options.intervalMs - tickDurationMs);
+
+      this.lastCommitTimeMs = completedAt;
+      this.scheduledAtMs = completedAt + delayMs;
+
+      this.options.onTickMeasured?.(elapsed, {
+        scheduledAtMs: scheduledAt,
+        startedAtMs: tickStartedAt,
+        completedAtMs: completedAt,
+        tickDurationMs,
+        commitToCommitIntervalMs: elapsed,
+        driftMs,
+        nextDelayMs: delayMs,
+      });
     } catch (error) {
       this.options.onError?.(error);
-      // Brief backoff on transient DB errors; reschedule cleanly without crashing.
       delayMs = Math.min(this.options.intervalMs * 2, 5000);
-      this.nextTargetMs = this.now() + delayMs;
+      this.scheduledAtMs = this.now() + delayMs;
     } finally {
       this.tickInFlight = false;
     }

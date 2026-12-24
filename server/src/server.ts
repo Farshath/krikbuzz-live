@@ -4,6 +4,7 @@ import { disconnectDatabase } from './config/database';
 import { env } from './config/env';
 import { createSimulatorService } from './services/simulator.service';
 import { SimulatorScheduler } from './simulator/simulatorScheduler';
+import { attachWebSocketServer } from './websocket/websocketServer';
 
 const DEMO_MATCH_ID = 'demo';
 
@@ -14,8 +15,9 @@ const globalForScheduler = globalThis as unknown as ServerGlobals;
 
 const app = createApp();
 
-// Using Node's HTTP server allows attaching native WebSocket (ws) support in Phase 5.
+// Using Node's HTTP server allows attaching native WebSocket (ws) support on the same port.
 const server = http.createServer(app);
+const wsHub = attachWebSocketServer(server);
 
 let scheduler: SimulatorScheduler | null = null;
 
@@ -64,6 +66,7 @@ function startDemoSimulator(): void {
 
 server.listen(env.port, () => {
   console.log(`[server] Krikbuzz Live API listening on http://localhost:${env.port}`);
+  console.log(`[server] WebSocket endpoint ready at ws://localhost:${env.port}/ws?matchId=demo&since=0`);
   console.log(`[server] Environment: ${env.nodeEnv}`);
   console.log(`[server] Allowed origins: ${env.allowedOrigins.join(', ')}`);
   startDemoSimulator();
@@ -95,6 +98,15 @@ function shutdown(signal: string): void {
 
   server.close((err) => {
     void (async () => {
+      try {
+        await wsHub.close();
+      } catch (wsErr) {
+        console.error(
+          '[server] Error while closing WebSocket hub:',
+          wsErr instanceof Error ? wsErr.message : 'Unknown error',
+        );
+      }
+
       try {
         await disconnectDatabase();
       } catch (dbErr) {

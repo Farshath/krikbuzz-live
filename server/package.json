@@ -16,7 +16,9 @@
     "db:check": "tsx src/scripts/checkDatabase.ts",
     "db:studio": "prisma studio",
     "auth:setup-env": "tsx src/scripts/setupAuthEnv.ts",
-    "auth:create-admin": "tsx src/scripts/createAdmin.ts"
+    "auth:create-admin": "tsx src/scripts/createAdmin.ts",
+    "test:ws-load": "tsx src/scripts/testWebSocketLoad.ts",
+    "test:ws-replay": "tsx src/scripts/testWebSocketReplay.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
@@ -29,6 +31,7 @@
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.3",
     "pg": "^8.23.1",
+    "ws": "^8.23.4",
     "zod": "^3.24.4"
   },
   "devDependencies": {
@@ -38,6 +41,7 @@
     "@types/node": "^22.15.3",
     "@types/pg": "^8.23.1",
     "@types/supertest": "^6.0.3",
+    "@types/ws": "^8.18.2",
     "prisma": "^7.10.1",
     "supertest": "^7.1.0",
     "tsx": "^4.19.4",

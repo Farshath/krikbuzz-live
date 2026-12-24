@@ -1,4 +1,5 @@
-import { CheckCircle2, Loader2, RefreshCw, XCircle } from 'lucide-react';
+import { CheckCircle2, Loader2, Radio, RefreshCw, XCircle } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { CricketIcon } from '../components/common/CricketIcon';
 import { useHealthStatus } from '../hooks/useHealthStatus';
 import { API_BASE_URL } from '../services/api';
@@ -110,9 +111,13 @@ export function HomePage() {
         </dl>
 
         <div className="flex flex-col gap-3 border-t border-slate-800 pt-5 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs text-slate-400">
-            Status reflects real HTTP responses only. No mock match data is loaded in Phase 1.
-          </p>
+          <Link
+            to="/live-test"
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-sm font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
+          >
+            <Radio className="h-4 w-4" aria-hidden="true" />
+            Open live stream check
+          </Link>
 
           <button
             type="button"

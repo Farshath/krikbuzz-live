@@ -25,7 +25,7 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   CLIENT_URL: z.string().trim().min(1).default('http://localhost:5173'),
   SIMULATOR_ENABLED: z.enum(['true', 'false']).optional(),
-  SIMULATOR_INTERVAL_MS: z.coerce.number().int().min(100).max(60_000).default(2500),
+  SIMULATOR_INTERVAL_MS: z.coerce.number().int().min(100).max(60_000).default(2000),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

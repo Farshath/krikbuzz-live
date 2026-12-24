@@ -8,9 +8,18 @@ Built for **AccioJob India AI Open Round 2**. The project is developed increment
 
 ## Current Development Status
 
-**Day 2 — Phase 4: Cricket Simulation Engine, Match APIs & Transactional Delivery Persistence** (implemented & verified live)
+**Day 2 — Phase 5: Real-Time Native WebSocket Engine, Missed-Ball Recovery & 50-Client Load Verification** (implemented & verified)
 
-### Implemented in Phase 4
+### Implemented in Phase 5
+- **Native WebSocket (`ws`) server** attached to the existing Node HTTP server on the same port (`5000` by default) at `/ws?matchId=<id>&since=<seq>` (no Socket.IO)
+- **Shared delivery serializer** (`server/src/websocket/messageSerializer.ts`) ensuring REST history and WebSocket broadcast payloads stay identical with mandatory top-level `type: "ball"` and integer `seq`
+- **Match room & connection management** (`MatchRoomManager`, `connectionManager.ts`, `heartbeat.ts`): room isolation, empty-room cleanup, 25s ping/pong heartbeats, 1 MiB `bufferedAmount` backpressure protection, single shared post-commit event listener
+- **Race-safe missed-ball replay** (`replayService.ts`): buffers live events **before** boundary capture, paginates historical deliveries (`100`/page), drains buffer with gap recovery, flips atomically to `LIVE`, and handles `since > latestSeq` with recoverable `sync_notice`
+- **Connection burst protection:** coalesced `matchExists` cache (60s TTL) and `knownLatestSeq` fast path eliminate 50-client upgrade DB pool storms
+- **React client (`useMatchSocket.ts` & `/live-test`):** native browser WebSocket hook with snapshot-first alignment, dedupe by `seq`, exponential backoff with jitter, online/offline handling, and temporary dev-only verification page at `/live-test`
+- **Load & replay verification scripts:** `npm.cmd run test:ws-load` (50 clients × 20 live balls) and `npm.cmd run test:ws-replay`
+
+### Completed in Phase 4
 - **Additive Prisma migration (`20261224160000_add_simulator_state_fields`):** added `matches.lastDeliveryAt`, `match_cycles.result` & `winnerTeamId`, `innings` active batter/bowler & `isFreeHit` state, and `balls` immutable `scoreAfter` snapshots + `isFreeHit`
 - **Pure cricket engine (`server/src/simulator/`):** weighted delivery generator (11 outcomes, injectable RNG), integer-based scoring engine (overs, CRR, RRR, SR, economy, extras & bowler attribution), strike rotation, bowling rotation (no consecutive overs, max 4 overs in T20), innings/match lifecycle manager, typed post-commit event publisher (`match_start`, `ball`, `innings_end`, `match_end`), and drift-aware non-overlapping scheduler (`2500ms` default)
 - **Transactional persistence (`server/src/services/simulator.service.ts`):** row-level `SELECT ... FOR UPDATE` lock on `matches` prevents duplicate `seq` across concurrent ticks, admin calls, and multiple processes; static team rosters cached outside the transaction for low WAN latency
@@ -218,7 +227,15 @@ npm.cmd run auth:create-admin
 
 ### Simulator Environment Variables (`server/.env`)
 - `SIMULATOR_ENABLED` — `true` (default in development/production) or `false` (automatically disabled in `NODE_ENV=test`)
-- `SIMULATOR_INTERVAL_MS` — target delivery cadence in milliseconds (default `2500`, keeping delivery pace under the 3-second requirement)
+- `SIMULATOR_INTERVAL_MS` — target delivery cadence in milliseconds (default `2000`, giving a 1000ms safety margin below the 3-second ceiling)
+
+### WebSocket Configuration
+- **Endpoint:** `/ws?matchId=<id>&since=<seq>` (public read-only live stream; client-to-server publishing is rejected)
+- **Frontend URL:** defaults to `ws://` (local HTTP) or `wss://` (HTTPS) derived from `VITE_API_URL`; override with optional `VITE_WS_URL`
+- **Load test:** `npm.cmd run test:ws-load` (50 clients × 20 live deliveries; exits non-zero on any miss, dup, out-of-order, or `>1000ms` latency)
+- **Replay test:** `npm.cmd run test:ws-replay` (disconnects, waits for 5+ new deliveries, verifies exact REST match + live continuation)
+- **Reverse proxy note:** Behind HTTPS/cloud proxies, enable WebSocket upgrade forwarding (`Upgrade` / `Connection` headers) so `wss://` reaches `/ws`.
+- **Single-instance note:** Room management uses in-memory `Map<string, Set<ClientConnection>>`. Multi-instance scaling requires replacing the local `MatchEventPublisher` with Redis Pub/Sub or PostgreSQL `LISTEN/NOTIFY`.
 
 ## Implemented API Endpoints
 

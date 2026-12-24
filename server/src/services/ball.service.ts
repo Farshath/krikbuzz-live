@@ -1,7 +1,7 @@
 import { getPrismaClient } from '../config/database';
 import { AppError } from '../types/auth';
 import type { BallEventDTO } from '../types/cricket';
-import { formatOversFromLegalBalls } from '../utils/cricket';
+import { mapBallRowToEventDTO } from '../websocket/messageSerializer';
 
 export interface BallService {
   getBallsSince(matchId: string, since: number): Promise<{ balls: BallEventDTO[] }>;
@@ -60,34 +60,7 @@ export function createBallService(): BallService {
         },
       });
 
-      const balls: BallEventDTO[] = rows.map((row) => ({
-        type: 'ball',
-        seq: row.seq,
-        matchId: row.matchId,
-        cycleNumber: row.innings.matchCycle.cycleNumber,
-        innings: row.innings.inningsNumber,
-        over: row.overNumber,
-        ball: row.ballNumber,
-        batter: row.striker.name,
-        nonStriker: row.nonStriker.name,
-        bowler: row.bowler.name,
-        batterRuns: row.batterRuns,
-        extraRuns: row.extraRuns,
-        totalRuns: row.totalRuns,
-        extraType: row.extraType,
-        isLegal: row.isLegal,
-        isFreeHit: row.isFreeHit,
-        isWicket: row.isWicket,
-        wicketType: row.wicketType,
-        dismissedPlayer: row.dismissedPlayer?.name ?? null,
-        scoreAfter: {
-          runs: row.scoreRunsAfter,
-          wickets: row.scoreWicketsAfter,
-          legalBalls: row.scoreLegalBallsAfter,
-          overs: formatOversFromLegalBalls(row.scoreLegalBallsAfter),
-        },
-        timestamp: row.createdAt.toISOString(),
-      }));
+      const balls: BallEventDTO[] = rows.map(mapBallRowToEventDTO);
 
       return { balls };
     },

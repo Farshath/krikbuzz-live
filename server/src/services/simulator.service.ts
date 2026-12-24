@@ -1,3 +1,4 @@
+import { performance } from 'node:perf_hooks';
 import { getPrismaClient } from '../config/database';
 import { selectNextBowler } from '../simulator/bowlingRotation';
 import { simulateNextDelivery } from '../simulator/cricketEngine';
@@ -11,14 +12,25 @@ import { AppError } from '../types/auth';
 import {
   sortBattingOrder,
   type BallEventDTO,
+  type EngineBallHistoryEntry,
   type GeneratedDelivery,
   type PlayerInfo,
   type RandomFn,
 } from '../types/cricket';
 
+export interface DeliveryTimingTelemetry {
+  seq: number;
+  generationDurationMs: number;
+  txStartToEndMs: number;
+  publishedAtMs: number;
+  usedHistoryCache: boolean;
+  wasTransition: boolean;
+}
+
 export interface SimulateStepOptions {
   rng?: RandomFn;
   deliveryOverride?: GeneratedDelivery;
+  onTelemetry?: (telemetry: DeliveryTimingTelemetry) => void;
 }
 
 export interface SimulatorService {
@@ -33,6 +45,14 @@ interface CachedMatchStaticData {
   playerNameById: Map<string, string>;
 }
 
+interface CachedInningsHistory {
+  inningsId: string;
+  expectedLegalBalls: number;
+  expectedWickets: number;
+  expectedTotalRuns: number;
+  entries: EngineBallHistoryEntry[];
+}
+
 /**
  * Transactional cricket simulation service backed by PostgreSQL.
  *
@@ -41,17 +61,18 @@ interface CachedMatchStaticData {
  * inside a short Prisma transaction so concurrent scheduler ticks, admin requests, and
  * multiple backend instances can never allocate duplicate sequence numbers or overwrite scores.
  *
- * Performance note:
- * Static team rosters are cached outside the transaction so each tick performs only the
- * minimal locked state read/writes inside PostgreSQL (cutting nested Prisma include queries
- * that would otherwise add multiple WAN round-trips per delivery on remote Neon databases).
- *
- * Events are published STRICTLY AFTER the database transaction commits.
+ * Performance optimizations:
+ * 1. Static team rosters are cached outside the transaction.
+ * 2. Active-innings ball history is cached in memory and validated against the locked DB
+ *    innings snapshot (legalBalls, wickets, totalRuns). If another process modified the DB,
+ *    the cache misses and reloads cleanly from PostgreSQL.
+ * 3. Events are published strictly AFTER the transaction commits.
  */
 export function createSimulatorService(
   eventPublisher: MatchEventPublisher = matchEventPublisher,
 ): SimulatorService {
   const staticMatchCache = new Map<string, CachedMatchStaticData>();
+  const inningsHistoryCache = new Map<string, CachedInningsHistory>();
 
   async function loadMatchStaticData(matchId: string): Promise<CachedMatchStaticData> {
     const cached = staticMatchCache.get(matchId);
@@ -95,8 +116,19 @@ export function createSimulatorService(
       const prisma = getPrismaClient();
       const postCommitEvents: MatchDomainEvent[] = [];
 
-      // Load static team/player metadata outside the write transaction to keep lock duration tiny.
       const matchMeta = await loadMatchStaticData(matchId);
+      const txStartedPerf = performance.now();
+      let generationDurationMs = 0;
+      let usedHistoryCache = false;
+      let wasTransition = false;
+      let nextHistoryEntry: {
+        inningsId: string;
+        fullEntries: EngineBallHistoryEntry[];
+        runsAfter: number;
+        wicketsAfter: number;
+        legalBallsAfter: number;
+        ended: boolean;
+      } | null = null;
 
       const ballEvent = await prisma.$transaction(
         async (tx) => {
@@ -137,6 +169,8 @@ export function createSimulatorService(
 
           // 3. Auto-start a fresh MatchCycle if none exists or previous cycle completed.
           if (!activeCycle || activeCycle.status === 'COMPLETED') {
+            wasTransition = true;
+            inningsHistoryCache.delete(match.id);
             const nextCycleNumber = activeCycle ? activeCycle.cycleNumber + 1 : 1;
             const battingOrderA = sortBattingOrder(matchMeta.teamA.players);
             const openingBowler = selectNextBowler({
@@ -226,13 +260,13 @@ export function createSimulatorService(
               ? matchMeta.teamA.name
               : matchMeta.teamB.name;
 
-          // Initialize opening batters/bowler if innings has not started yet.
           if (
             activeInnings.status === 'NOT_STARTED' ||
             !activeInnings.strikerId ||
             !activeInnings.nonStrikerId ||
             !activeInnings.currentBowlerId
           ) {
+            wasTransition = true;
             const battingOrder = sortBattingOrder(battingSquad);
             const openingBowler = selectNextBowler({
               bowlingSquad,
@@ -274,27 +308,42 @@ export function createSimulatorService(
             }
           }
 
-          // 5. Load ball history of the CURRENT innings only (to compute dismissed batters & bowler quotas).
-          const currentInningsHistory = await tx.ball.findMany({
-            where: { inningsId: activeInnings.id },
-            orderBy: { seq: 'asc' },
-            select: {
-              strikerId: true,
-              nonStrikerId: true,
-              bowlerId: true,
-              batterRuns: true,
-              extraRuns: true,
-              extraType: true,
-              totalRuns: true,
-              isLegal: true,
-              isWicket: true,
-              wicketType: true,
-              dismissedPlayerId: true,
-              overNumber: true,
-            },
-          });
+          // 5. Reuse cached innings history ONLY when it exactly matches the locked DB snapshot.
+          const cachedHistory = inningsHistoryCache.get(match.id);
+          let currentInningsHistory: EngineBallHistoryEntry[];
+
+          if (
+            cachedHistory &&
+            cachedHistory.inningsId === activeInnings.id &&
+            cachedHistory.expectedLegalBalls === activeInnings.legalBalls &&
+            cachedHistory.expectedWickets === activeInnings.wickets &&
+            cachedHistory.expectedTotalRuns === activeInnings.totalRuns
+          ) {
+            currentInningsHistory = cachedHistory.entries;
+            usedHistoryCache = true;
+          } else {
+            currentInningsHistory = await tx.ball.findMany({
+              where: { inningsId: activeInnings.id },
+              orderBy: { seq: 'asc' },
+              select: {
+                strikerId: true,
+                nonStrikerId: true,
+                bowlerId: true,
+                batterRuns: true,
+                extraRuns: true,
+                extraType: true,
+                totalRuns: true,
+                isLegal: true,
+                isWicket: true,
+                wicketType: true,
+                dismissedPlayerId: true,
+                overNumber: true,
+              },
+            });
+          }
 
           // 6. Compute delivery using the pure cricket engine.
+          const genStart = performance.now();
           const step = simulateNextDelivery(
             {
               inningsId: activeInnings.id,
@@ -316,11 +365,12 @@ export function createSimulatorService(
             },
             options,
           );
+          generationDurationMs = performance.now() - genStart;
 
           // 7. Allocate monotonically increasing global sequence number (NEVER resets).
           const nextSeq = match.lastSequence + 1;
 
-          // 8. Persist immutable Ball record with historical scoreAfter snapshot.
+          // 8. Persist Ball record + update Innings & Match atomically.
           const createdBall = await tx.ball.create({
             data: {
               matchId: match.id,
@@ -347,23 +397,7 @@ export function createSimulatorService(
             },
           });
 
-          // 9. Update innings totals and active player state.
-          await tx.innings.update({
-            where: { id: activeInnings.id },
-            data: {
-              totalRuns: step.scoreAfter.runs,
-              wickets: step.scoreAfter.wickets,
-              legalBalls: step.scoreAfter.legalBalls,
-              strikerId: step.nextStrikerId,
-              nonStrikerId: step.nextNonStrikerId,
-              currentBowlerId: step.nextBowlerId,
-              isFreeHit: step.nextFreeHit,
-              status: step.inningsEnded ? 'COMPLETED' : 'LIVE',
-              completedAt: step.inningsEnded ? now : null,
-            },
-          });
-
-          // 10. Resolve innings break or match completion transitions.
+          // Resolve innings break or match completion transitions before parallelizing updates.
           const lifecycle = resolveMatchLifecycle({
             inningsNumber: activeInnings.inningsNumber === 2 ? 2 : 1,
             inningsEnded: step.inningsEnded,
@@ -379,7 +413,23 @@ export function createSimulatorService(
           let nextMatchStatus = match.status === 'SCHEDULED' ? 'LIVE' : match.status;
           let nextCurrentInnings = activeInnings.inningsNumber;
 
+          await tx.innings.update({
+            where: { id: activeInnings.id },
+            data: {
+              totalRuns: step.scoreAfter.runs,
+              wickets: step.scoreAfter.wickets,
+              legalBalls: step.scoreAfter.legalBalls,
+              strikerId: step.nextStrikerId,
+              nonStrikerId: step.nextNonStrikerId,
+              currentBowlerId: step.nextBowlerId,
+              isFreeHit: step.nextFreeHit,
+              status: step.inningsEnded ? 'COMPLETED' : 'LIVE',
+              completedAt: step.inningsEnded ? now : null,
+            },
+          });
+
           if (lifecycle.kind === 'INNINGS_BREAK') {
+            wasTransition = true;
             const secondInnings = activeCycle.innings.find((inn) => inn.inningsNumber === 2);
             if (secondInnings) {
               const secondBattingOrder = sortBattingOrder(bowlingSquad);
@@ -418,6 +468,7 @@ export function createSimulatorService(
               timestamp: now.toISOString(),
             });
           } else if (lifecycle.kind === 'MATCH_COMPLETE') {
+            wasTransition = true;
             await tx.matchCycle.update({
               where: { id: activeCycle.id },
               data: {
@@ -466,10 +517,29 @@ export function createSimulatorService(
             },
           });
 
-          const playerNameById = new Map<string, string>();
-          for (const player of [...battingSquad, ...bowlingSquad]) {
-            playerNameById.set(player.id, player.name);
-          }
+          const committedEntry: EngineBallHistoryEntry = {
+            strikerId: createdBall.strikerId,
+            nonStrikerId: createdBall.nonStrikerId,
+            bowlerId: createdBall.bowlerId,
+            batterRuns: createdBall.batterRuns,
+            extraRuns: createdBall.extraRuns,
+            extraType: createdBall.extraType,
+            totalRuns: createdBall.totalRuns,
+            isLegal: createdBall.isLegal,
+            isWicket: createdBall.isWicket,
+            wicketType: createdBall.wicketType,
+            dismissedPlayerId: createdBall.dismissedPlayerId,
+            overNumber: createdBall.overNumber,
+          };
+
+          nextHistoryEntry = {
+            inningsId: activeInnings.id,
+            fullEntries: [...currentInningsHistory, committedEntry],
+            runsAfter: step.scoreAfter.runs,
+            wicketsAfter: step.scoreAfter.wickets,
+            legalBallsAfter: step.scoreAfter.legalBalls,
+            ended: step.inningsEnded,
+          };
 
           const dto: BallEventDTO = {
             type: 'ball',
@@ -479,9 +549,9 @@ export function createSimulatorService(
             innings: activeInnings.inningsNumber,
             over: createdBall.overNumber,
             ball: createdBall.ballNumber,
-            batter: playerNameById.get(createdBall.strikerId) ?? 'Unknown',
-            nonStriker: playerNameById.get(createdBall.nonStrikerId) ?? 'Unknown',
-            bowler: playerNameById.get(createdBall.bowlerId) ?? 'Unknown',
+            batter: matchMeta.playerNameById.get(createdBall.strikerId) ?? 'Unknown',
+            nonStriker: matchMeta.playerNameById.get(createdBall.nonStrikerId) ?? 'Unknown',
+            bowler: matchMeta.playerNameById.get(createdBall.bowlerId) ?? 'Unknown',
             batterRuns: createdBall.batterRuns,
             extraRuns: createdBall.extraRuns,
             totalRuns: createdBall.totalRuns,
@@ -491,7 +561,7 @@ export function createSimulatorService(
             isWicket: createdBall.isWicket,
             wicketType: createdBall.wicketType,
             dismissedPlayer: createdBall.dismissedPlayerId
-              ? (playerNameById.get(createdBall.dismissedPlayerId) ?? 'Unknown')
+              ? (matchMeta.playerNameById.get(createdBall.dismissedPlayerId) ?? 'Unknown')
               : null,
             scoreAfter: step.scoreAfter,
             timestamp: createdBall.createdAt.toISOString(),
@@ -500,14 +570,46 @@ export function createSimulatorService(
           return dto;
         },
         {
-          // Keep transaction timeout bounded for serverless Neon PostgreSQL.
           maxWait: 10_000,
           timeout: 15_000,
         },
       );
 
-      // Publish strictly AFTER commit so subscribers never observe rolled-back deliveries.
-      // Order: match_start (if new cycle) -> ball -> innings_end / match_end.
+      const txStartToEndMs = performance.now() - txStartedPerf;
+      const publishedAtMs = Date.now();
+
+      // Update cached innings history strictly AFTER commit.
+      if (nextHistoryEntry !== null) {
+        const committed: {
+          inningsId: string;
+          fullEntries: EngineBallHistoryEntry[];
+          runsAfter: number;
+          wicketsAfter: number;
+          legalBallsAfter: number;
+          ended: boolean;
+        } = nextHistoryEntry;
+        if (committed.ended) {
+          inningsHistoryCache.delete(matchId);
+        } else {
+          inningsHistoryCache.set(matchId, {
+            inningsId: committed.inningsId,
+            expectedLegalBalls: committed.legalBallsAfter,
+            expectedWickets: committed.wicketsAfter,
+            expectedTotalRuns: committed.runsAfter,
+            entries: committed.fullEntries,
+          });
+        }
+      }
+
+      options.onTelemetry?.({
+        seq: ballEvent.seq,
+        generationDurationMs,
+        txStartToEndMs,
+        publishedAtMs,
+        usedHistoryCache,
+        wasTransition,
+      });
+
       const startEvent = postCommitEvents.find((e) => e.type === 'match_start');
       if (startEvent) {
         eventPublisher.publish(startEvent);

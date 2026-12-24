@@ -29,7 +29,9 @@
     "db:check": "npm run db:check --workspace=server",
     "db:studio": "npm run db:studio --workspace=server",
     "auth:setup-env": "npm run auth:setup-env --workspace=server",
-    "auth:create-admin": "npm run auth:create-admin --workspace=server"
+    "auth:create-admin": "npm run auth:create-admin --workspace=server",
+    "test:ws-load": "npm run test:ws-load --workspace=server",
+    "test:ws-replay": "npm run test:ws-replay --workspace=server"
   },
   "devDependencies": {
     "@eslint/js": "^9.25.0",

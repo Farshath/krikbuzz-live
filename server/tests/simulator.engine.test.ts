@@ -550,4 +550,41 @@ describe('Bowling Rotation & Full Innings Lifecycle', () => {
     scheduler.stop();
     expect(clearTimerSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('subtracts processing duration and clamps slow overruns to a safe 250ms floor', async () => {
+    const scheduledDelays: number[] = [];
+    let fakeClock = 0;
+    const timers: Array<() => void> = [];
+
+    const scheduler = new SimulatorScheduler({
+      matchId: 'demo',
+      intervalMs: 2000,
+      now: () => fakeClock,
+      setTimer: (fn, ms) => {
+        scheduledDelays.push(ms);
+        timers.push(fn);
+        return scheduledDelays.length as unknown as ReturnType<typeof setTimeout>;
+      },
+      clearTimer: () => {},
+      tick: async () => {
+        // First tick takes 600ms (normal); second tick takes 2600ms (slow DB overrun).
+        fakeClock += scheduledDelays.length === 1 ? 600 : 2600;
+      },
+    });
+
+    scheduler.start(0);
+    // Run tick 1 (duration 600ms -> next delay should be 1400ms, NOT 2000ms).
+    timers.shift()!();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(scheduledDelays[1]).toBe(1400);
+
+    // Run tick 2 (duration 2600ms -> next delay should be 250ms cooperative floor, NOT 0ms or 1000ms).
+    timers.shift()!();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(scheduledDelays[2]).toBe(250);
+
+    scheduler.stop();
+  });
 });
