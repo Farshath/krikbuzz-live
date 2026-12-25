@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchFullScorecard, fetchScoreboard } from '../services/match.service';
+import { fetchFullScorecard } from '../services/match.service';
 import type { BallEvent, ConnectionUiStatus, FullScorecard, ScoreboardSnapshot } from '../types/match';
+import { applyBallToScorecard } from '../utils/scorecardUpdater';
 import { useMatchSocket } from './useMatchSocket';
 
 const FEED_PAGE_SIZE = 18;
@@ -9,6 +10,7 @@ export interface MatchDashboardState {
   connectionStatus: ConnectionUiStatus;
   snapshot: ScoreboardSnapshot | null;
   scorecard: FullScorecard | null;
+  allCycleBalls: BallEvent[];
   visibleBalls: BallEvent[];
   totalAvailableBalls: number;
   hasEarlierBalls: boolean;
@@ -24,80 +26,180 @@ export interface MatchDashboardState {
 
 /**
  * Single shared dashboard controller backed by ONE WebSocket connection.
- * Prevents stale REST responses from overwriting newer WebSocket state,
- * keeps batter/bowler cards, full scorecard, and stats charts synchronized
- * strictly to the active match cycle.
+ *
+ * Performance architecture (Phase 6B):
+ * - Initial mount fetches GET /scoreboard (inside useMatchSocket) and GET /scorecard ONCE.
+ * - Live WebSocket `ball` deliveries update BOTH the hero scoreboard and the full
+ *   active-cycle scorecard (batters, bowlers, maidens, extras, FoW, charts) incrementally
+ *   in memory — ZERO REST calls per delivery per client!
+ * - An authoritative REST scorecard refresh runs ONLY on initial mount, manual retry,
+ *   or when a match cycle rolls over (`cycleNumber` changes).
  */
 export function useMatchDashboard(matchId: string): MatchDashboardState {
   const socket = useMatchSocket(matchId);
   const [scorecard, setScorecard] = useState<FullScorecard | null>(null);
-  const [freshSnapshot, setFreshSnapshot] = useState<ScoreboardSnapshot | null>(null);
   const [visibleLimit, setVisibleLimit] = useState(FEED_PAGE_SIZE);
   const [scoreBumpKey, setScoreBumpKey] = useState(0);
   const [latestBallSeq, setLatestBallSeq] = useState<number | null>(null);
 
   const prevRunsRef = useRef<number | null>(null);
-  const refreshInFlightRef = useRef(false);
-  const lastSyncedCycleRef = useRef<string>('');
-  const lastSyncedSeqRef = useRef<number>(0);
+  const scorecardFetchInFlightRef = useRef(false);
+  const loadedCycleRef = useRef<number | null>(null);
+  const latestRequestedCycleRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
 
-  const loadCycleDetails = useCallback(async (expectedSeq: number) => {
-    if (refreshInFlightRef.current) {
-      return;
-    }
-    refreshInFlightRef.current = true;
-    try {
-      const [sc, sb] = await Promise.all([
-        fetchFullScorecard(matchId),
-        fetchScoreboard(matchId),
-      ]);
-      // Guard against stale REST responses overwriting newer WebSocket deliveries.
-      if (sc.lastSequence >= expectedSeq || lastSyncedSeqRef.current <= sc.lastSequence) {
-        setScorecard(sc);
-        lastSyncedSeqRef.current = Math.max(lastSyncedSeqRef.current, sc.lastSequence);
+  const loadScorecardOnce = useCallback(
+    async (expectedCycle: number | null) => {
+      if (scorecardFetchInFlightRef.current) {
+        return;
       }
-      if (sb.lastSequence >= lastSyncedSeqRef.current) {
-        setFreshSnapshot(sb);
+      scorecardFetchInFlightRef.current = true;
+      latestRequestedCycleRef.current = expectedCycle;
+      try {
+        const sc = await fetchFullScorecard(matchId);
+        if (!mountedRef.current) {
+          return;
+        }
+        // Never let an older cycle's REST response replace a newer cycle.
+        if (
+          latestRequestedCycleRef.current !== null &&
+          sc.cycleNumber < latestRequestedCycleRef.current
+        ) {
+          return;
+        }
+        loadedCycleRef.current = sc.cycleNumber;
+        setScorecard((prev) => {
+          if (prev && prev.cycleNumber === sc.cycleNumber && prev.lastSequence > sc.lastSequence) {
+            return prev;
+          }
+          return sc;
+        });
+      } catch {
+        // Keep last valid scorecard visible during transient hiccups.
+      } finally {
+        scorecardFetchInFlightRef.current = false;
       }
-    } catch {
-      // Keep last valid state visible during transient network hiccups.
-    } finally {
-      refreshInFlightRef.current = false;
-    }
+    },
+    [matchId],
+  );
+
+  // Reset per-match refs cleanly when switching match routes.
+  useEffect(() => {
+    mountedRef.current = true;
+    loadedCycleRef.current = null;
+    latestRequestedCycleRef.current = null;
+    setScorecard(null);
+    setVisibleLimit(FEED_PAGE_SIZE);
+    prevRunsRef.current = null;
+    setLatestBallSeq(null);
+
+    return () => {
+      mountedRef.current = false;
+    };
   }, [matchId]);
 
-  // Trigger a single read refresh when the active sequence, innings, or cycle advances.
+  // Fetch initial scorecard ONCE (and re-fetch ONLY when a new match cycle starts).
   useEffect(() => {
-    if (!socket.snapshot) {
+    const activeCycle = socket.snapshot?.cycleNumber;
+    if (activeCycle === undefined) {
       return;
     }
 
-    const cycleInningsKey = `${socket.snapshot.cycleNumber}:${socket.snapshot.inningsNumber}`;
-    if (cycleInningsKey !== lastSyncedCycleRef.current) {
-      lastSyncedCycleRef.current = cycleInningsKey;
+    if (loadedCycleRef.current !== activeCycle) {
+      if (loadedCycleRef.current !== null && activeCycle > loadedCycleRef.current) {
+        setVisibleLimit(FEED_PAGE_SIZE);
+      }
+      void loadScorecardOnce(activeCycle);
+    }
+  }, [socket.snapshot?.cycleNumber, loadScorecardOnce]);
+
+  // Incrementally apply incoming WebSocket deliveries to the active scorecard — ZERO REST calls!
+  useEffect(() => {
+    if (socket.liveBalls.length === 0) {
+      return;
+    }
+
+    let needsCycleResync: number | null = null;
+
+    setScorecard((prev) => {
+      if (!prev) {
+        return prev;
+      }
+
+      let current = prev;
+      const ordered = [...socket.liveBalls].sort((a, b) => a.seq - b.seq);
+      for (const ball of ordered) {
+        if (ball.seq <= current.lastSequence) {
+          continue;
+        }
+        const next = applyBallToScorecard(current, ball);
+        if (next === null) {
+          needsCycleResync = ball.cycleNumber;
+          break;
+        }
+        current = next;
+      }
+      return current;
+    });
+
+    if (needsCycleResync !== null && loadedCycleRef.current !== needsCycleResync) {
+      loadedCycleRef.current = null;
       setVisibleLimit(FEED_PAGE_SIZE);
-      void loadCycleDetails(socket.lastSequence);
-      return;
+      void loadScorecardOnce(needsCycleResync);
     }
+  }, [socket.liveBalls, loadScorecardOnce]);
 
-    if (socket.lastSequence > lastSyncedSeqRef.current) {
-      lastSyncedSeqRef.current = socket.lastSequence;
-      void loadCycleDetails(socket.lastSequence);
-    }
-  }, [socket.snapshot, socket.lastSequence, loadCycleDetails]);
-
-  // Subtle score pulse whenever total runs increase.
+  // Derive live batting/bowling cards and extras from the incrementally updated scorecard
+  // so BattingCard, BowlingCard, and Hero extras stay strictly in sync with zero REST calls.
   const activeSnapshot = useMemo<ScoreboardSnapshot | null>(() => {
-    if (!socket.snapshot) {
-      return freshSnapshot;
+    const base = socket.snapshot;
+    if (!base) {
+      return null;
     }
-    if (!freshSnapshot) {
-      return socket.snapshot;
+    if (!scorecard || scorecard.cycleNumber !== base.cycleNumber) {
+      return base;
     }
-    return freshSnapshot.lastSequence >= socket.snapshot.lastSequence
-      ? freshSnapshot
-      : socket.snapshot;
-  }, [socket.snapshot, freshSnapshot]);
+
+    const activeInnings =
+      scorecard.innings.find((inn) => inn.inningsNumber === base.inningsNumber) ??
+      scorecard.innings[0];
+    if (!activeInnings) {
+      return base;
+    }
+
+    // Never merge stale previous-innings data while waiting for an innings update.
+    if (activeInnings.inningsNumber !== base.inningsNumber) {
+      return base;
+    }
+
+    const prevInnings =
+      base.inningsNumber === 2
+        ? scorecard.innings.find((inn) => inn.inningsNumber === 1)
+        : undefined;
+
+    const currentBowler =
+      activeInnings.bowlers.find((b) => b.isCurrent) ?? base.currentBowler ?? null;
+
+    return {
+      ...base,
+      batters: activeInnings.batters,
+      bowlers: activeInnings.bowlers,
+      currentBowler,
+      extras: activeInnings.extras,
+      previousInnings: prevInnings
+        ? {
+            inningsNumber: prevInnings.inningsNumber,
+            battingTeam: prevInnings.battingTeam.name,
+            totalRuns: prevInnings.totalRuns,
+            wickets: prevInnings.wickets,
+            legalBalls: prevInnings.legalBalls,
+            overs: prevInnings.overs,
+          }
+        : base.inningsNumber === 1
+          ? null
+          : base.previousInnings,
+    };
+  }, [socket.snapshot, scorecard]);
 
   useEffect(() => {
     if (!activeSnapshot) {
@@ -152,8 +254,8 @@ export function useMatchDashboard(matchId: string): MatchDashboardState {
   }, [socket.status, socket.isSyncingReplay]);
 
   const retry = useCallback(() => {
-    lastSyncedCycleRef.current = '';
-    lastSyncedSeqRef.current = 0;
+    loadedCycleRef.current = null;
+    latestRequestedCycleRef.current = null;
     socket.retryInitialLoad();
   }, [socket]);
 
@@ -161,6 +263,7 @@ export function useMatchDashboard(matchId: string): MatchDashboardState {
     connectionStatus,
     snapshot: activeSnapshot,
     scorecard,
+    allCycleBalls,
     visibleBalls,
     totalAvailableBalls: allCycleBalls.length,
     hasEarlierBalls: visibleBalls.length < allCycleBalls.length,

@@ -21,6 +21,43 @@ export interface AuthResponse {
   user: AuthenticatedUser;
 }
 
+export interface AuthSessionResult extends AuthResponse {
+  refreshToken: string;
+  refreshExpiresAt: Date;
+}
+
+export interface StoredRefreshSession {
+  id: string;
+  userId: string;
+  tokenHash: string;
+  familyId: string;
+  expiresAt: Date;
+  revokedAt: Date | null;
+  replacedByTokenHash: string | null;
+}
+
+export interface RefreshSessionRepository {
+  create(input: {
+    userId: string;
+    tokenHash: string;
+    familyId: string;
+    expiresAt: Date;
+  }): Promise<StoredRefreshSession>;
+  findByTokenHash(tokenHash: string): Promise<StoredRefreshSession | null>;
+  findActiveByFamily(familyId: string, now: Date): Promise<StoredRefreshSession | null>;
+  rotate(input: {
+    oldSessionId: string;
+    oldTokenHash: string;
+    newTokenHash: string;
+    userId: string;
+    familyId: string;
+    expiresAt: Date;
+    now: Date;
+  }): Promise<StoredRefreshSession | null>;
+  revokeFamily(familyId: string, now: Date): Promise<void>;
+  revokeByTokenHash(tokenHash: string, now: Date): Promise<void>;
+}
+
 export interface JwtTokenPayload {
   sub: string;
   iat: number;

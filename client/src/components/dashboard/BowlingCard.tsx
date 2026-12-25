@@ -3,11 +3,10 @@ import type { BowlerStat } from '../../types/match';
 interface BowlingCardProps {
   title?: string;
   bowlers: BowlerStat[];
+  isInningsLive?: boolean;
 }
 
-export function BowlingCard({ title = 'Bowling', bowlers }: BowlingCardProps) {
-  const showMaidens = bowlers.some((b) => typeof b.maidens === 'number');
-
+export function BowlingCard({ title = 'Bowling', bowlers, isInningsLive = true }: BowlingCardProps) {
   return (
     <section
       aria-label={title}
@@ -32,11 +31,9 @@ export function BowlingCard({ title = 'Bowling', bowlers }: BowlingCardProps) {
                 <th scope="col" className="w-11 px-2 py-2.5 text-right">
                   O
                 </th>
-                {showMaidens ? (
-                  <th scope="col" className="w-8 px-1.5 py-2.5 text-right">
-                    M
-                  </th>
-                ) : null}
+                <th scope="col" className="w-8 px-1.5 py-2.5 text-right">
+                  M
+                </th>
                 <th scope="col" className="w-10 px-2 py-2.5 text-right">
                   R
                 </th>
@@ -52,12 +49,12 @@ export function BowlingCard({ title = 'Bowling', bowlers }: BowlingCardProps) {
               {bowlers.map((bowler) => (
                 <tr
                   key={bowler.playerId}
-                  className={bowler.isCurrent ? 'bg-emerald-500/[0.06]' : 'bg-transparent'}
+                  className={isInningsLive && bowler.isCurrent ? 'bg-emerald-500/[0.06]' : 'bg-transparent'}
                 >
                   <td className="py-2.5 pr-2 pl-4 sm:pl-5">
                     <div className="flex items-center gap-1.5">
                       <span className="truncate font-medium text-white">{bowler.name}</span>
-                      {bowler.isCurrent ? (
+                      {isInningsLive && bowler.isCurrent ? (
                         <span
                           aria-label="Current bowler"
                           className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"
@@ -68,11 +65,15 @@ export function BowlingCard({ title = 'Bowling', bowlers }: BowlingCardProps) {
                   <td className="px-2 py-2.5 text-right text-slate-300 tabular-nums">
                     {bowler.overs}
                   </td>
-                  {showMaidens ? (
-                    <td className="px-1.5 py-2.5 text-right text-slate-300 tabular-nums">
-                      {bowler.maidens ?? 0}
-                    </td>
-                  ) : null}
+                  <td className="px-1.5 py-2.5 text-right text-slate-300 tabular-nums">
+                    {typeof bowler.maidens === 'number' ? (
+                      bowler.maidens
+                    ) : (
+                      <span className="text-slate-500" aria-label="Maidens loading">
+                        —
+                      </span>
+                    )}
+                  </td>
                   <td className="px-2 py-2.5 text-right text-slate-300 tabular-nums">
                     {bowler.runsConceded}
                   </td>

@@ -499,4 +499,27 @@ describe('Real-Time WebSocket Engine & Replay Integration', () => {
     expect(msgs.filter((m) => m.type === 'ball').map((m) => m.seq)).toEqual([1, 2, 3, 4, 5]);
     ws.close();
   });
+
+  it('preserves original publishedAtMs when serving short-lag reconnects from ring buffer', async () => {
+    const h = await setup({ pageSize: 10 });
+    const beforePublish = Date.now();
+    h.commitBall(makeBall(1));
+    h.commitBall(makeBall(2));
+    const afterPublish = Date.now();
+
+    // Wait briefly so any freshly generated Date.now() would clearly exceed afterPublish.
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    const { ws, msgs } = await openSocketWithMessages(`${h.wsBase}/ws?matchId=demo&since=0`);
+    await waitFor(() => msgs.filter((m) => m.type === 'ball').length === 2);
+
+    const balls = msgs.filter((m) => m.type === 'ball') as Array<{ seq: number; publishedAtMs?: number }>;
+    expect(balls.map((b) => b.seq)).toEqual([1, 2]);
+    for (const ball of balls) {
+      expect(typeof ball.publishedAtMs).toBe('number');
+      expect(ball.publishedAtMs).toBeGreaterThanOrEqual(beforePublish);
+      expect(ball.publishedAtMs).toBeLessThanOrEqual(afterPublish);
+    }
+    ws.close();
+  });
 });

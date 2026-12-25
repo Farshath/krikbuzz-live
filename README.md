@@ -8,9 +8,17 @@ Built for **AccioJob India AI Open Round 2**. The project is developed increment
 
 ## Current Development Status
 
-**Day 3 — Phase 6: Professional Live Cricket Match Centre, Mobile-First Dashboard & Real-Time Frontend Integration** (implemented; automated & WS checks verified; manual browser visual check pending)
+**Day 3 — Phase 6B: Dashboard Performance Optimization, HttpOnly Refresh Session Persistence, UI Polish & Regression Validation** (implemented & verified)
 
-### Implemented in Phase 6
+### Implemented in Phase 6B
+- **Zero per-ball REST refetches (`client/src/utils/scorecardUpdater.ts`, `useMatchDashboard.ts`):** initial load fetches `GET /scoreboard` and `GET /scorecard` **once**; incoming WebSocket `ball` events update batters, bowlers (including maidens), extras, `didNotBat`, `fallOfWickets`, charts, and hero scoreboard incrementally in memory (reducing 50 clients × 20 balls from `~2,100` HTTP requests to `100` initial requests — **0 per live delivery**). A single authoritative REST refresh runs only on match-cycle rollover (`cycleNumber` change) or manual retry.
+- **HttpOnly refresh-cookie session persistence (`20261225150000_add_refresh_sessions`):** additive PostgreSQL `refresh_sessions` table storing SHA-256 hashes of opaque 32-byte refresh tokens with rotation, reuse detection (family revocation), CSRF origin checks, `POST /api/auth/refresh`, `POST /api/auth/logout`, non-sensitive `krikbuzz_has_session` hint cookie (eliminating guest `401` console noise), Axios single-flight 401 refresh-and-retry, and `BroadcastChannel` cross-tab logout sync. Existing signup/login JSON contracts are unchanged; access tokens remain strictly in memory (never `localStorage`).
+- **Original favicon & console cleanup:** added original `client/public/favicon.svg` and `client/public/favicon.ico` to eliminate `GET /favicon.ico 404` in dev and production.
+- **WebSocket ring-buffer timestamp & load-test separation:** `websocketServer.ts` now stores and reuses the **original** `publishedAtMs` inside the 200-delivery ring buffer; `testWebSocketLoad.ts` waits for every client's `replay_complete` before measuring steady-state live broadcasts.
+- **Dashboard UI polish & live QA fixes:** sticky `MatchTabs` offset below sticky header (`scroll-mt-28` panels) with WAI-ARIA `ArrowLeft`/`ArrowRight` focus transfer and `Info` compact label below `380px`, responsive `320px` hero score sizing, active non-striker marker hidden on completed innings, `DeliveryFeed` over totals computed from full active-cycle balls (never partial paginated sums), `MatchStats` distinguishing **Extra balls** vs **Extra runs** with SVG `<title>` tooltips and incomplete-over `*` markers, and live `requiredRunRate` / `previousInnings` / `result` recalculation in `applyBallToScoreboardSnapshot`.
+- **Regression tests:** `82/82` passing across `9` test files (`session.persistence.test.ts`: 5, `dashboard.regression.test.ts`: 9, `websocket.test.ts`: 12, `auth.test.ts`: 23, plus existing suites). Live same-sequence parity audit across `100` consecutive deliveries returned `0` diffs.
+
+### Completed in Phase 6
 - **Professional sports UI design system** (`client/src/index.css`): Tailwind v4 `@theme` tokens (midnight navy `#070D18`–`#142238`, emerald `#10B981`/`#34D399`, boundary four `#38BDF8`, boundary six `#A78BFA`, wicket `#FB7185`, extras `#FBBF24`), tabular numbers, restrained `150–350ms` score-bump/delivery animations, and `prefers-reduced-motion` support
 - **Original brand & SVG team crests** (`client/src/components/dashboard/TeamCrest.tsx`): original geometric shields for **Chennai Strikers (`CSKX`)** and **Mumbai Titans (`MTX`)** — no copied team logos
 - **Public Live Match Centre at `/` and `/match/:id`** (`MatchDashboardPage.tsx`, `useMatchDashboard.ts`): single shared WebSocket connection backing the hero `LiveScoreboard`, `MatchSituation`, `CurrentOver` strip (supports 7+ ball overs), `MatchTabs` (`Live`, `Scorecard`, `Stats`, `Match Info` with keyboard arrow navigation), `BattingCard`, `BowlingCard`, `DeliveryFeed` (newest first, over grouping, pagination, scroll-away new-delivery button), `Scorecard`, inline SVG `MatchStats` charts, and `MatchInfo` (demo disclosure & squads)
@@ -236,9 +244,11 @@ npm.cmd run auth:create-admin
 
 ### Auth Environment Variables (`server/.env`)
 - `JWT_SECRET` — minimum 32 random bytes (generated locally with `crypto.randomBytes(48).toString('base64url')`)
-- `JWT_EXPIRES_IN` — token lifetime (default `1h`)
+- `JWT_EXPIRES_IN` — access token lifetime (default `1h`)
 - `JWT_ISSUER` — expected `iss` claim (default `krikbuzz-live`)
 - `JWT_AUDIENCE` — expected `aud` claim (default `krikbuzz-live-users`)
+- `COOKIE_SAME_SITE` — refresh cookie `SameSite` policy (`lax` default, `strict`, or `none` with HTTPS `Secure`)
+- `REFRESH_TOKEN_TTL_DAYS` — refresh cookie lifetime in days (default `7`)
 
 ### Simulator Environment Variables (`server/.env`)
 - `SIMULATOR_ENABLED` — `true` (default in development/production) or `false` (automatically disabled in `NODE_ENV=test`)
@@ -258,7 +268,9 @@ npm.cmd run auth:create-admin
 | --- | --- | --- | --- | --- |
 | `GET` | `/api/health` | Public | `200` | `{ "status": "ok" }` |
 | `POST` | `/api/auth/signup` | Public (rate limited) | `201` | `{ "token": "...", "user": { "id", "email", "name", "role": "fan" } }` |
-| `POST` | `/api/auth/login` | Public (rate limited) | `200` | `{ "token": "...", "user": { "id", "email", "name", "role": "fan" \| "admin" } }` |
+| `POST` | `/api/auth/login` | Public (rate limited) | `200` | `{ "token": "...", "user": { "id", "email", "name", "role": "fan" \| "admin" } }` (sets `HttpOnly` refresh cookie) |
+| `POST` | `/api/auth/refresh` | `HttpOnly` cookie + CSRF origin | `200` | `{ "token": "...", "user": { ... } }` (rotates refresh token family) |
+| `POST` | `/api/auth/logout` | Cookie + CSRF origin | `200` | `{ "ok": true }` (revokes family, clears cookies) |
 | `GET` | `/api/auth/me` | Bearer JWT | `200` | `{ "user": { "id", "email", "name", "role" } }` |
 | `GET` | `/api/admin/status` | Bearer JWT (`admin`) | `200` | `{ "status": "ok", "message": "Admin access verified", "user": { ... } }` |
 | `GET` | `/api/matches` | Public | `200` | `{ "matches": [ { "id": "demo", ... } ] }` |

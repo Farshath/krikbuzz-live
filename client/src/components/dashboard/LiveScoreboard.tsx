@@ -94,8 +94,8 @@ export function LiveScoreboard({
         {/* Teams & Hero Score */}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-12 md:items-center">
           {/* Batting team + primary score */}
-          <div className="flex items-center justify-between gap-4 md:col-span-7 md:justify-start md:gap-5">
-            <div className="flex min-w-0 items-center gap-3">
+          <div className="flex items-center justify-between gap-2.5 sm:gap-4 md:col-span-7 md:justify-start md:gap-5">
+            <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
               <TeamCrest
                 shortName={snapshot.battingTeam.shortName}
                 teamName={snapshot.battingTeam.name}
@@ -110,7 +110,7 @@ export function LiveScoreboard({
                     Batting
                   </span>
                 </div>
-                <h1 className="truncate text-xl font-semibold tracking-tight text-white sm:text-2xl">
+                <h1 className="text-lg leading-tight font-semibold tracking-tight text-white sm:truncate sm:text-2xl">
                   {snapshot.battingTeam.name}
                 </h1>
               </div>
@@ -121,7 +121,7 @@ export function LiveScoreboard({
                 key={scoreBumpKey}
                 aria-live="polite"
                 aria-atomic="true"
-                className={`text-4xl font-bold tracking-tight text-white tabular-nums sm:text-5xl lg:text-6xl ${
+                className={`text-3xl font-bold tracking-tight text-white tabular-nums sm:text-5xl lg:text-6xl ${
                   scoreBumpKey > 0 ? 'kb-score-bump' : ''
                 }`}
               >

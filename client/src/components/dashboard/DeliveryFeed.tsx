@@ -5,6 +5,7 @@ import { DeliveryItem } from './DeliveryItem';
 
 interface DeliveryFeedProps {
   balls: BallEvent[];
+  allBalls?: BallEvent[];
   latestBallSeq: number | null;
   hasEarlierBalls: boolean;
   onLoadEarlier: () => void;
@@ -21,6 +22,7 @@ interface OverGroup {
 
 export function DeliveryFeed({
   balls,
+  allBalls,
   latestBallSeq,
   hasEarlierBalls,
   onLoadEarlier,
@@ -56,6 +58,14 @@ export function DeliveryFeed({
   }, [balls, userScrolledAway]);
 
   const groups = useMemo<OverGroup[]>(() => {
+    // Compute authoritative over totals from the FULL active-cycle ball list so
+    // paginated overs never show partial run sums when earlier balls are hidden.
+    const fullRunsByKey = new Map<string, number>();
+    for (const ball of allBalls ?? balls) {
+      const key = `${ball.cycleNumber}:${ball.innings}:${ball.over}`;
+      fullRunsByKey.set(key, (fullRunsByKey.get(key) ?? 0) + ball.totalRuns);
+    }
+
     const map = new Map<string, OverGroup>();
     const ordered: OverGroup[] = [];
 
@@ -69,17 +79,16 @@ export function DeliveryFeed({
           innings: ball.innings,
           overNumber: ball.over,
           balls: [],
-          overRuns: 0,
+          overRuns: fullRunsByKey.get(key) ?? 0,
         };
         map.set(key, group);
         ordered.push(group);
       }
       group.balls.push(ball);
-      group.overRuns += ball.totalRuns;
     }
 
     return ordered;
-  }, [balls]);
+  }, [balls, allBalls]);
 
   function scrollToLatest(): void {
     feedTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });

@@ -127,10 +127,15 @@ export function attachWebSocketServer(
   const inFlightMatchChecks = new Map<string, Promise<boolean>>();
   const MATCH_CACHE_TTL_MS = 60_000;
   const knownLatestSeq = new Map<string, number>();
-  // Bounded ring buffer of recently COMMITTED deliveries (never uncommitted).
-  // Serves fresh/short-lag reconnects in <1ms without contending with simulator DB pool.
+  // Bounded ring buffer of recently COMMITTED deliveries (never uncommitted) paired
+  // with their ORIGINAL post-commit publication timestamp so short-lag reconnects
+  // never reset timestamps and never contend with simulator DB pool.
   const RECENT_RING_CAPACITY = 200;
-  const recentCommittedByMatch = new Map<string, BallEventDTO[]>();
+  interface RingEntry {
+    ball: BallEventDTO;
+    publishedAtMs: number;
+  }
+  const recentCommittedByMatch = new Map<string, RingEntry[]>();
 
   const heartbeat = new WebSocketHeartbeat(
     roomManager,
@@ -140,7 +145,9 @@ export function attachWebSocketServer(
 
   // ONE shared listener on the post-commit matchEvents publisher (never per-connection!).
   const unsubscribeEvents = eventPublisher.subscribe((event: MatchDomainEvent) => {
+    let livePublishedAtMs = 0;
     if (event.type === 'ball') {
+      livePublishedAtMs = Date.now();
       const prev = knownLatestSeq.get(event.matchId) ?? 0;
       if (event.seq > prev) {
         knownLatestSeq.set(event.matchId, event.seq);
@@ -153,14 +160,14 @@ export function attachWebSocketServer(
       // Guarantee the ring buffer holds ONLY strictly contiguous committed deliveries.
       // If a gap appears (e.g. another process committed between ticks), reset the ring
       // to start fresh at event.seq so clients requesting older seqs fall back to PostgreSQL.
-      if (ring.length === 0 || event.seq === ring[ring.length - 1].seq + 1) {
-        ring.push(event);
+      if (ring.length === 0 || event.seq === ring[ring.length - 1].ball.seq + 1) {
+        ring.push({ ball: event, publishedAtMs: livePublishedAtMs });
         if (ring.length > RECENT_RING_CAPACITY) {
           ring.shift();
         }
-      } else if (event.seq > ring[ring.length - 1].seq + 1) {
+      } else if (event.seq > ring[ring.length - 1].ball.seq + 1) {
         ring.length = 0;
-        ring.push(event);
+        ring.push({ ball: event, publishedAtMs: livePublishedAtMs });
       }
     }
 
@@ -171,7 +178,7 @@ export function attachWebSocketServer(
 
     if (event.type === 'ball') {
       // Serialize ONCE for all connected fans in this room. Zero DB queries per fan!
-      const serialized = serializeBallMessage(event, Date.now());
+      const serialized = serializeBallMessage(event, livePublishedAtMs);
       const clients = [...room];
 
       for (const connection of clients) {
@@ -294,8 +301,8 @@ export function attachWebSocketServer(
         params.since < cachedSeq &&
         ring !== undefined &&
         ring.length > 0 &&
-        params.since >= ring[0].seq - 1 &&
-        ring[ring.length - 1].seq === cachedSeq;
+        params.since >= ring[0].ball.seq - 1 &&
+        ring[ring.length - 1].ball.seq === cachedSeq;
 
       const cleanup = (): void => {
         if (connection.closed) {
@@ -337,12 +344,12 @@ export function attachWebSocketServer(
       if (canServeFromRing && ring) {
         let ringFailed = false;
         let sentCount = 0;
-        for (const ball of ring) {
-          if (ball.seq > params.since) {
+        for (const entry of ring) {
+          if (entry.ball.seq > params.since) {
             const result = sendOrderedBall(
               connection,
-              ball,
-              serializeBallMessage(ball),
+              entry.ball,
+              serializeBallMessage(entry.ball, entry.publishedAtMs),
               maxBufferedBytes,
             );
             if (result.slowClosed || connection.closed) {

@@ -81,7 +81,12 @@ export function Scorecard({ scorecard }: ScorecardProps) {
                   </p>
                 ) : (
                   <>
-                    <BattingCard title="Batting" batters={inn.batters} showDismissals />
+                    <BattingCard
+                      title="Batting"
+                      batters={inn.batters}
+                      showDismissals
+                      isInningsLive={inn.status === 'LIVE'}
+                    />
 
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle/70 bg-navy-950/50 px-4 py-3 text-xs sm:text-sm">
                       <span className="text-slate-400">
@@ -127,7 +132,7 @@ export function Scorecard({ scorecard }: ScorecardProps) {
                       </div>
                     ) : null}
 
-                    <BowlingCard title="Bowling" bowlers={inn.bowlers} />
+                    <BowlingCard title="Bowling" bowlers={inn.bowlers} isInningsLive={inn.status === 'LIVE'} />
                   </>
                 )}
               </div>

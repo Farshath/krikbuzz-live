@@ -21,6 +21,7 @@ export function MatchDashboardPage() {
     connectionStatus,
     snapshot,
     scorecard,
+    allCycleBalls,
     visibleBalls,
     hasEarlierBalls,
     loadEarlierBalls,
@@ -115,7 +116,7 @@ export function MatchDashboardPage() {
           id="panel-live"
           role="tabpanel"
           aria-labelledby="tab-live"
-          className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-start"
+          className="grid scroll-mt-28 grid-cols-1 gap-4 lg:grid-cols-12 lg:items-start"
         >
           <div className="space-y-4 lg:col-span-5">
             <BattingCard title="At the Crease" batters={activeBatters} />
@@ -125,6 +126,7 @@ export function MatchDashboardPage() {
           <div className="lg:col-span-7">
             <DeliveryFeed
               balls={visibleBalls}
+              allBalls={allCycleBalls}
               latestBallSeq={latestBallSeq}
               hasEarlierBalls={hasEarlierBalls}
               onLoadEarlier={loadEarlierBalls}
@@ -134,19 +136,19 @@ export function MatchDashboardPage() {
       ) : null}
 
       {activeTab === 'scorecard' ? (
-        <div id="panel-scorecard" role="tabpanel" aria-labelledby="tab-scorecard">
+        <div id="panel-scorecard" role="tabpanel" aria-labelledby="tab-scorecard" className="scroll-mt-28">
           <Scorecard scorecard={scorecard} />
         </div>
       ) : null}
 
       {activeTab === 'stats' ? (
-        <div id="panel-stats" role="tabpanel" aria-labelledby="tab-stats">
+        <div id="panel-stats" role="tabpanel" aria-labelledby="tab-stats" className="scroll-mt-28">
           <MatchStats scorecard={scorecard} />
         </div>
       ) : null}
 
       {activeTab === 'info' ? (
-        <div id="panel-info" role="tabpanel" aria-labelledby="tab-info">
+        <div id="panel-info" role="tabpanel" aria-labelledby="tab-info" className="scroll-mt-28">
           <MatchInfo scorecard={scorecard} />
         </div>
       ) : null}

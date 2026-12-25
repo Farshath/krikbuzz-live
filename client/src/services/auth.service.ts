@@ -12,6 +12,26 @@ export async function loginRequest(payload: LoginPayload): Promise<AuthResponse>
   return response.data;
 }
 
+export async function refreshSessionRequest(): Promise<AuthResponse> {
+  const response = await apiClient.post<AuthResponse>('/auth/refresh');
+  return response.data;
+}
+
+export async function logoutRequest(): Promise<void> {
+  await apiClient.post('/auth/logout');
+}
+
+/**
+ * Checks the non-sensitive boolean session hint cookie so anonymous guests
+ * do not trigger an expected HTTP 401 console error on initial page load.
+ */
+export function hasSessionHintCookie(): boolean {
+  if (typeof document === 'undefined') {
+    return false;
+  }
+  return document.cookie.split(';').some((part) => part.trim() === 'krikbuzz_has_session=1');
+}
+
 export async function fetchCurrentUser(): Promise<AuthUser> {
   const response = await apiClient.get<{ user: AuthUser }>('/auth/me');
   return response.data.user;

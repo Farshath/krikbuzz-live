@@ -20,6 +20,8 @@ export function createAuthRouter(options: AuthRouterOptions = {}): Router {
 
   router.post('/signup', rateLimiter, (req, res, next) => void controller.signup(req, res, next));
   router.post('/login', rateLimiter, (req, res, next) => void controller.login(req, res, next));
+  router.post('/refresh', rateLimiter, (req, res, next) => void controller.refresh(req, res, next));
+  router.post('/logout', (req, res, next) => void controller.logout(req, res, next));
   router.get('/me', requireAuth, (req, res) => controller.me(req, res));
 
   return router;

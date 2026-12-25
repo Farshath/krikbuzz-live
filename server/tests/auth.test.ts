@@ -4,7 +4,12 @@ import request from 'supertest';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { createAuthService } from '../src/services/auth.service';
-import type { AuthUserRepository, StoredAuthUser } from '../src/types/auth';
+import type {
+  AuthUserRepository,
+  RefreshSessionRepository,
+  StoredAuthUser,
+  StoredRefreshSession,
+} from '../src/types/auth';
 import { signAuthToken, verifyAuthToken } from '../src/utils/jwt';
 import { hashPassword, verifyPassword } from '../src/utils/password';
 
@@ -86,6 +91,60 @@ function createInMemoryAuthRepository(): InMemoryRepoHandle {
   };
 }
 
+function createInMemoryRefreshSessionRepository(): RefreshSessionRepository {
+  const sessions: StoredRefreshSession[] = [];
+  let nextId = 1;
+  return {
+    async create(input) {
+      const row: StoredRefreshSession = {
+        id: `rs_${nextId++}`,
+        ...input,
+        revokedAt: null,
+        replacedByTokenHash: null,
+      };
+      sessions.push(row);
+      return row;
+    },
+    async findByTokenHash(tokenHash) {
+      return sessions.find((s) => s.tokenHash === tokenHash) ?? null;
+    },
+    async findActiveByFamily(familyId, now) {
+      return (
+        sessions
+          .filter((s) => s.familyId === familyId && s.revokedAt === null && s.expiresAt > now)
+          .pop() ?? null
+      );
+    },
+    async rotate(input) {
+      const old = sessions.find((s) => s.id === input.oldSessionId && s.revokedAt === null);
+      if (!old) return null;
+      old.revokedAt = input.now;
+      old.replacedByTokenHash = input.newTokenHash;
+      const created: StoredRefreshSession = {
+        id: `rs_${nextId++}`,
+        userId: input.userId,
+        tokenHash: input.newTokenHash,
+        familyId: input.familyId,
+        expiresAt: input.expiresAt,
+        revokedAt: null,
+        replacedByTokenHash: null,
+      };
+      sessions.push(created);
+      return created;
+    },
+    async revokeFamily(familyId, now) {
+      for (const s of sessions) {
+        if (s.familyId === familyId && s.revokedAt === null) s.revokedAt = now;
+      }
+    },
+    async revokeByTokenHash(tokenHash, now) {
+      for (const s of sessions) {
+        if (s.tokenHash === tokenHash && s.revokedAt === null) s.revokedAt = now;
+      }
+    },
+  };
+}
+
 describe('Authentication, JWT & Role-Based Authorization (Mocked Repository)', () => {
   let repoHandle: InMemoryRepoHandle;
   let app: ReturnType<typeof createApp>;
@@ -99,7 +158,10 @@ describe('Authentication, JWT & Role-Based Authorization (Mocked Repository)', (
 
   beforeEach(() => {
     repoHandle = createInMemoryAuthRepository();
-    const authService = createAuthService(repoHandle.repository);
+    const authService = createAuthService(
+      repoHandle.repository,
+      createInMemoryRefreshSessionRepository(),
+    );
     app = createApp({
       auth: {
         authService,

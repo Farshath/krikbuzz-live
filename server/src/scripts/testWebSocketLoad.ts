@@ -17,9 +17,18 @@ interface BallMessage {
   timestamp?: string;
 }
 
+interface ReplayCompleteMessage {
+  type: 'replay_complete';
+  boundarySeq?: number;
+  replayedCount?: number;
+}
+
 interface ClientMetrics {
   index: number;
   ws: WebSocket;
+  replayComplete: boolean;
+  boundarySeq: number;
+  replayedCount: number;
   receivedSeqs: number[];
   latenciesMs: number[];
   duplicates: number;
@@ -61,6 +70,8 @@ async function runLoadTest(): Promise<void> {
   const clients: ClientMetrics[] = [];
   const serverPublishTimes = new Map<number, number>();
   const uniqueLiveSeqs = new Set<number>();
+  let liveMeasurementStarted = false;
+  let liveBaselineSeq = baselineSeq;
   let resolveDone!: () => void;
   let rejectDone!: (err: Error) => void;
 
@@ -78,6 +89,7 @@ async function runLoadTest(): Promise<void> {
   }, MAX_WAIT_MS);
 
   const openPromises: Promise<void>[] = [];
+  const replayPromises: Promise<void>[] = [];
 
   for (let i = 0; i < CLIENT_COUNT; i++) {
     const url = `${BASE_WS_URL}/ws?matchId=${encodeURIComponent(MATCH_ID)}&since=${baselineSeq}`;
@@ -85,6 +97,9 @@ async function runLoadTest(): Promise<void> {
     const metrics: ClientMetrics = {
       index: i + 1,
       ws,
+      replayComplete: false,
+      boundarySeq: baselineSeq,
+      replayedCount: 0,
       receivedSeqs: [],
       latenciesMs: [],
       duplicates: 0,
@@ -101,12 +116,30 @@ async function runLoadTest(): Promise<void> {
       }),
     );
 
+    let markReplayDone!: () => void;
+    replayPromises.push(
+      new Promise<void>((resolve) => {
+        markReplayDone = resolve;
+      }),
+    );
+
     ws.on('message', (raw) => {
       const receivedAt = Date.now();
-      let payload: BallMessage | { type?: string };
+      let payload: BallMessage | ReplayCompleteMessage | { type?: string };
       try {
-        payload = JSON.parse(raw.toString('utf8')) as BallMessage;
+        payload = JSON.parse(raw.toString('utf8')) as BallMessage | ReplayCompleteMessage;
       } catch {
+        return;
+      }
+
+      if (payload.type === 'replay_complete') {
+        const doneMsg = payload as ReplayCompleteMessage;
+        metrics.replayComplete = true;
+        if (typeof doneMsg.boundarySeq === 'number') {
+          metrics.boundarySeq = doneMsg.boundarySeq;
+          metrics.lastSeq = Math.max(metrics.lastSeq, doneMsg.boundarySeq);
+        }
+        markReplayDone();
         return;
       }
 
@@ -115,7 +148,17 @@ async function runLoadTest(): Promise<void> {
       }
 
       const ball = payload as BallMessage;
-      if (ball.seq <= baselineSeq) {
+      // Separate initial replay/sync deliveries strictly from steady-state live broadcasts.
+      if (!metrics.replayComplete) {
+        if (ball.seq > baselineSeq) {
+          metrics.replayedCount += 1;
+        }
+        metrics.lastSeq = Math.max(metrics.lastSeq, ball.seq);
+        return;
+      }
+
+      if (!liveMeasurementStarted || ball.seq <= liveBaselineSeq) {
+        metrics.lastSeq = Math.max(metrics.lastSeq, ball.seq);
         return;
       }
 
@@ -158,7 +201,14 @@ async function runLoadTest(): Promise<void> {
 
   try {
     await Promise.all(openPromises);
-    console.log(`[ws-load] All ${CLIENT_COUNT} clients connected. Measuring live broadcasts...`);
+    await Promise.all(replayPromises);
+    // Lock live baseline strictly after EVERY client has completed its initial replay.
+    liveBaselineSeq = clients.reduce((max, c) => Math.max(max, c.boundarySeq, c.lastSeq), baselineSeq);
+    const totalSyncReplayed = clients.reduce((sum, c) => sum + c.replayedCount, 0);
+    liveMeasurementStarted = true;
+    console.log(
+      `[ws-load] All ${CLIENT_COUNT} clients synced (replay_complete). Sync-phase balls skipped: ${totalSyncReplayed}. Live baseline: ${liveBaselineSeq}. Measuring ${TARGET_LIVE_BALLS} new live balls...`,
+    );
     await donePromise;
   } finally {
     clearTimeout(timeoutHandle);

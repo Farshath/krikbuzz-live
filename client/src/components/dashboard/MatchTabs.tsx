@@ -1,5 +1,5 @@
 import { BarChart3, Info, ListOrdered, Radio } from 'lucide-react';
-import type { KeyboardEvent } from 'react';
+import { useRef, type KeyboardEvent } from 'react';
 
 export type MatchTabId = 'live' | 'scorecard' | 'stats' | 'info';
 
@@ -8,21 +8,27 @@ interface MatchTabsProps {
   onChange: (tab: MatchTabId) => void;
 }
 
-const TABS: Array<{ id: MatchTabId; label: string; Icon: typeof Radio }> = [
+const TABS: Array<{ id: MatchTabId; label: string; shortLabel?: string; Icon: typeof Radio }> = [
   { id: 'live', label: 'Live', Icon: Radio },
   { id: 'scorecard', label: 'Scorecard', Icon: ListOrdered },
   { id: 'stats', label: 'Stats', Icon: BarChart3 },
-  { id: 'info', label: 'Match Info', Icon: Info },
+  { id: 'info', label: 'Match Info', shortLabel: 'Info', Icon: Info },
 ];
 
 export function MatchTabs({ activeTab, onChange }: MatchTabsProps) {
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, currentIndex: number): void {
     if (event.key === 'ArrowRight') {
       event.preventDefault();
-      onChange(TABS[(currentIndex + 1) % TABS.length].id);
+      const nextIndex = (currentIndex + 1) % TABS.length;
+      onChange(TABS[nextIndex].id);
+      tabRefs.current[nextIndex]?.focus();
     } else if (event.key === 'ArrowLeft') {
       event.preventDefault();
-      onChange(TABS[(currentIndex - 1 + TABS.length) % TABS.length].id);
+      const nextIndex = (currentIndex - 1 + TABS.length) % TABS.length;
+      onChange(TABS[nextIndex].id);
+      tabRefs.current[nextIndex]?.focus();
     }
   }
 
@@ -30,13 +36,16 @@ export function MatchTabs({ activeTab, onChange }: MatchTabsProps) {
     <div
       role="tablist"
       aria-label="Match views"
-      className="flex items-center gap-1 overflow-x-auto rounded-xl border border-border-subtle bg-navy-900 p-1"
+      className="sticky top-[57px] z-20 flex items-center gap-1 overflow-x-auto rounded-xl border border-border-subtle bg-navy-900/95 p-1 backdrop-blur-sm sm:top-[61px]"
     >
-      {TABS.map(({ id, label, Icon }, index) => {
+      {TABS.map(({ id, label, shortLabel, Icon }, index) => {
         const isActive = activeTab === id;
         return (
           <button
             key={id}
+            ref={(el) => {
+              tabRefs.current[index] = el;
+            }}
             id={`tab-${id}`}
             type="button"
             role="tab"
@@ -45,14 +54,21 @@ export function MatchTabs({ activeTab, onChange }: MatchTabsProps) {
             tabIndex={isActive ? 0 : -1}
             onClick={() => onChange(id)}
             onKeyDown={(event) => handleKeyDown(event, index)}
-            className={`inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-emerald-400 sm:flex-none sm:px-4 sm:text-sm ${
+            className={`inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-emerald-400 min-[360px]:gap-1.5 min-[360px]:px-2.5 min-[360px]:text-xs sm:flex-none sm:px-4 sm:text-sm ${
               isActive
                 ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/40'
                 : 'text-slate-400 hover:bg-navy-850 hover:text-slate-200'
             }`}
           >
             <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
-            <span>{label}</span>
+            {shortLabel ? (
+              <>
+                <span className="min-[380px]:hidden">{shortLabel}</span>
+                <span className="hidden min-[380px]:inline">{label}</span>
+              </>
+            ) : (
+              <span>{label}</span>
+            )}
           </button>
         );
       })}

@@ -5,12 +5,14 @@ interface BattingCardProps {
   title?: string;
   batters: BatterStat[];
   showDismissals?: boolean;
+  isInningsLive?: boolean;
 }
 
 export function BattingCard({
   title = 'Batting',
   batters,
   showDismissals = false,
+  isInningsLive = true,
 }: BattingCardProps) {
   return (
     <section
@@ -54,7 +56,7 @@ export function BattingCard({
               {batters.map((batter) => (
                 <tr
                   key={batter.playerId}
-                  className={batter.isOnStrike ? 'bg-emerald-500/[0.06]' : 'bg-transparent'}
+                  className={isInningsLive && batter.isOnStrike ? 'bg-emerald-500/[0.06]' : 'bg-transparent'}
                 >
                   <td className="py-2.5 pr-2 pl-4 sm:pl-5">
                     <div className="flex items-center gap-1.5">
@@ -65,13 +67,20 @@ export function BattingCard({
                       >
                         {batter.name}
                       </span>
-                      {batter.isOnStrike ? (
+                      {isInningsLive && batter.isOnStrike ? (
                         <span
                           aria-label="On strike"
+                          title="On strike"
                           className="font-bold text-emerald-400"
                         >
                           *
                         </span>
+                      ) : isInningsLive && batter.isNonStriker && !batter.isOut ? (
+                        <span
+                          aria-label="Active non-striker"
+                          title="At non-striker's end"
+                          className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400/70"
+                        />
                       ) : null}
                     </div>
                     {showDismissals ? (

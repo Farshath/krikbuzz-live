@@ -26,6 +26,8 @@ const envSchema = z.object({
   CLIENT_URL: z.string().trim().min(1).default('http://localhost:5173'),
   SIMULATOR_ENABLED: z.enum(['true', 'false']).optional(),
   SIMULATOR_INTERVAL_MS: z.coerce.number().int().min(100).max(60_000).default(2000),
+  COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(7),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);
@@ -53,11 +55,14 @@ export const env = {
   port: parsedEnv.data.PORT,
   nodeEnv: parsedEnv.data.NODE_ENV,
   isDevelopment: parsedEnv.data.NODE_ENV === 'development',
+  isProduction: parsedEnv.data.NODE_ENV === 'production',
   isTest,
   clientUrl: parsedEnv.data.CLIENT_URL,
   allowedOrigins,
   simulatorEnabled,
   simulatorIntervalMs: parsedEnv.data.SIMULATOR_INTERVAL_MS,
+  cookieSameSite: parsedEnv.data.COOKIE_SAME_SITE,
+  refreshTokenTtlDays: parsedEnv.data.REFRESH_TOKEN_TTL_DAYS,
 } as const;
 
 export interface JwtConfig {

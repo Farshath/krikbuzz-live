@@ -30,6 +30,11 @@ export function MatchStats({ scorecard }: MatchStatsProps) {
     dist.dots + dist.singlesTwosThrees + dist.fours + dist.sixes + dist.extras + dist.wickets;
 
   const maxOverRuns = Math.max(10, ...activeOverSeries.map((o) => o.runs));
+  const currentOverIndex = Math.floor(Math.max(0, activeInn?.legalBalls ?? 0) / 6) + 1;
+  const isCurrentOverIncomplete =
+    activeInn !== undefined &&
+    activeInn.status === 'LIVE' &&
+    activeInn.legalBalls % 6 !== 0;
   const maxCumRuns = Math.max(
     20,
     ...overSeries1.map((o) => o.cumulativeRuns),
@@ -76,7 +81,7 @@ export function MatchStats({ scorecard }: MatchStatsProps) {
     { label: '1s / 2s / 3s', value: dist.singlesTwosThrees, color: '#10B981' },
     { label: 'Fours', value: dist.fours, color: '#38BDF8' },
     { label: 'Sixes', value: dist.sixes, color: '#A78BFA' },
-    { label: 'Extras', value: dist.extras, color: '#FBBF24' },
+    { label: 'Extra balls', value: dist.extras, color: '#FBBF24' },
     { label: 'Wickets', value: dist.wickets, color: '#FB7185' },
   ];
 
@@ -93,12 +98,18 @@ export function MatchStats({ scorecard }: MatchStatsProps) {
         </div>
 
         <svg
-          viewBox="0 0 340 160"
+          viewBox="0 0 340 165"
           role="img"
           aria-label={`Bar chart showing runs scored in each over by ${activeInn.battingTeam.name}`}
           className="mt-3 h-44 w-full"
         >
           <line x1="28" y1="128" x2="332" y2="128" stroke="#233248" strokeWidth="1" />
+          <text x="23" y="30" textAnchor="end" fontSize="9" fill="#8494AC">
+            {maxOverRuns}
+          </text>
+          <text x="23" y="130" textAnchor="end" fontSize="9" fill="#8494AC">
+            0
+          </text>
           {activeOverSeries.map((o, idx) => {
             const count = Math.max(activeOverSeries.length, 6);
             const slotW = 296 / count;
@@ -106,8 +117,11 @@ export function MatchStats({ scorecard }: MatchStatsProps) {
             const x = 32 + idx * slotW + (slotW - barW) / 2;
             const barH = Math.max(2, (o.runs / maxOverRuns) * 102);
             const y = 128 - barH;
+            const isIncomplete = isCurrentOverIncomplete && o.over === currentOverIndex;
+            const tooltip = `Over ${o.over}${isIncomplete ? ' (in progress)' : ''}: ${o.runs} run${o.runs === 1 ? '' : 's'}, ${o.wickets} wicket${o.wickets === 1 ? '' : 's'}`;
             return (
               <g key={o.over}>
+                <title>{tooltip}</title>
                 <rect
                   x={x}
                   y={y}
@@ -115,7 +129,10 @@ export function MatchStats({ scorecard }: MatchStatsProps) {
                   height={barH}
                   rx="2"
                   fill={o.wickets > 0 ? '#FB7185' : '#10B981'}
-                  fillOpacity="0.9"
+                  fillOpacity={isIncomplete ? '0.55' : '0.9'}
+                  stroke={isIncomplete ? '#CBD5E1' : 'none'}
+                  strokeDasharray={isIncomplete ? '2 2' : undefined}
+                  strokeWidth={isIncomplete ? '1' : undefined}
                 />
                 <text
                   x={x + barW / 2}
@@ -133,11 +150,14 @@ export function MatchStats({ scorecard }: MatchStatsProps) {
                   fontSize="9"
                   fill="#8494AC"
                 >
-                  {o.over}
+                  {isIncomplete ? `${o.over}*` : o.over}
                 </text>
               </g>
             );
           })}
+          <text x="180" y="159" textAnchor="middle" fontSize="9" fill="#64748B">
+            Over number (* denotes over in progress)
+          </text>
         </svg>
         <p className="mt-1 text-xs text-slate-400">
           Rose bars indicate overs in which at least one wicket fell.
@@ -244,6 +264,14 @@ export function MatchStats({ scorecard }: MatchStatsProps) {
             </div>
           ))}
         </dl>
+        <p className="mt-3 text-xs text-slate-400 tabular-nums">
+          Extra deliveries: <span className="font-medium text-slate-200">{dist.extras}</span> ·
+          Extra runs: <span className="font-medium text-slate-200">{activeInn.extras.total}</span>{' '}
+          <span className="text-slate-500">
+            (WD {activeInn.extras.wides}, NB {activeInn.extras.noBalls}, B {activeInn.extras.byes},
+            LB {activeInn.extras.legByes})
+          </span>
+        </p>
       </section>
 
       {/* Innings Comparison */}
