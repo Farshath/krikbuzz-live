@@ -150,11 +150,17 @@ export function attachWebSocketServer(
         ring = [];
         recentCommittedByMatch.set(event.matchId, ring);
       }
-      if (ring.length === 0 || event.seq > ring[ring.length - 1].seq) {
+      // Guarantee the ring buffer holds ONLY strictly contiguous committed deliveries.
+      // If a gap appears (e.g. another process committed between ticks), reset the ring
+      // to start fresh at event.seq so clients requesting older seqs fall back to PostgreSQL.
+      if (ring.length === 0 || event.seq === ring[ring.length - 1].seq + 1) {
         ring.push(event);
         if (ring.length > RECENT_RING_CAPACITY) {
           ring.shift();
         }
+      } else if (event.seq > ring[ring.length - 1].seq + 1) {
+        ring.length = 0;
+        ring.push(event);
       }
     }
 
@@ -323,6 +329,7 @@ export function attachWebSocketServer(
       }
 
       if (canServeFromRing && ring) {
+        let ringFailed = false;
         for (const ball of ring) {
           if (ball.seq > params.since) {
             const result = sendOrderedBall(
@@ -335,11 +342,17 @@ export function attachWebSocketServer(
               roomManager.remove(connection);
               return;
             }
+            if (result.gapDetected) {
+              ringFailed = true;
+              break;
+            }
           }
         }
-        connection.lastSentSeq = cachedSeq;
-        connection.mode = 'LIVE';
-        return;
+        if (!ringFailed) {
+          connection.lastSentSeq = cachedSeq;
+          connection.mode = 'LIVE';
+          return;
+        }
       }
 
       void replayService.replayAndGoLive(connection).catch(() => {

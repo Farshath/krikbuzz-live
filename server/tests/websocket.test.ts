@@ -439,4 +439,57 @@ describe('Real-Time WebSocket Engine & Replay Integration', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toStrictEqual({ status: 'ok' });
   });
+
+  it('handles ring buffer exact boundaries (199, 200, 201) and falls back to DB for older seqs', async () => {
+    const h = await setup({ pageSize: 50 });
+
+    // Commit 199 balls (fits completely inside 200-delivery ring buffer).
+    for (let seq = 1; seq <= 199; seq++) {
+      h.commitBall(makeBall(seq));
+    }
+    const { ws: ws199, msgs: msgs199 } = await openSocketWithMessages(
+      `${h.wsBase}/ws?matchId=demo&since=195`,
+    );
+    await waitFor(() => msgs199.length === 4);
+    expect(msgs199.map((m) => m.seq)).toEqual([196, 197, 198, 199]);
+    ws199.close();
+
+    // Commit ball 200 (exact capacity boundary).
+    h.commitBall(makeBall(200));
+    const { ws: ws200, msgs: msgs200 } = await openSocketWithMessages(
+      `${h.wsBase}/ws?matchId=demo&since=0`,
+    );
+    await waitFor(() => msgs200.length === 200);
+    expect(msgs200[0].seq).toBe(1);
+    expect(msgs200[199].seq).toBe(200);
+    ws200.close();
+
+    // Commit ball 201 (evicts seq 1 from ring buffer -> since=0 MUST fall back to DB!).
+    h.commitBall(makeBall(201));
+    const { ws: ws201, msgs: msgs201 } = await openSocketWithMessages(
+      `${h.wsBase}/ws?matchId=demo&since=0`,
+    );
+    await waitFor(() => msgs201.length === 201);
+    expect(msgs201[0].seq).toBe(1);
+    expect(msgs201[200].seq).toBe(201);
+    ws201.close();
+  });
+
+  it('resets ring buffer when a non-contiguous external seq appears and falls back to DB safely', async () => {
+    const h = await setup({ pageSize: 10 });
+    // Store has 1..5, but only 1, 2, 4, 5 are published locally (simulating another writer committing seq 3).
+    h.store.set('demo', [makeBall(1), makeBall(2), makeBall(3), makeBall(4), makeBall(5)]);
+    h.eventPublisher.publish(makeBall(1));
+    h.eventPublisher.publish(makeBall(2));
+    // Jump over seq 3!
+    h.eventPublisher.publish(makeBall(4));
+    h.eventPublisher.publish(makeBall(5));
+
+    const { ws, msgs } = await openSocketWithMessages(`${h.wsBase}/ws?matchId=demo&since=0`);
+    await waitFor(() => msgs.length === 5);
+
+    // Client MUST receive 1, 2, 3, 4, 5 in strict order (zero silent skip of seq 3!).
+    expect(msgs.map((m) => m.seq)).toEqual([1, 2, 3, 4, 5]);
+    ws.close();
+  });
 });

@@ -128,3 +128,9 @@ function shutdown(signal: string): void {
 
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('unhandledRejection', (reason) => {
+  console.error(
+    '[server] Unhandled promise rejection:',
+    reason instanceof Error ? reason.message : 'Unknown error',
+  );
+});
