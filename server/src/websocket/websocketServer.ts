@@ -325,11 +325,18 @@ export function attachWebSocketServer(
       if (goLiveFastPath) {
         connection.lastSentSeq = cachedSeq;
         connection.mode = 'LIVE';
+        sendSystemNotice(connection, {
+          type: 'replay_complete',
+          matchId: params.matchId,
+          boundarySeq: cachedSeq,
+          replayedCount: 0,
+        });
         return;
       }
 
       if (canServeFromRing && ring) {
         let ringFailed = false;
+        let sentCount = 0;
         for (const ball of ring) {
           if (ball.seq > params.since) {
             const result = sendOrderedBall(
@@ -346,11 +353,20 @@ export function attachWebSocketServer(
               ringFailed = true;
               break;
             }
+            if (result.sent) {
+              sentCount += 1;
+            }
           }
         }
         if (!ringFailed) {
           connection.lastSentSeq = cachedSeq;
           connection.mode = 'LIVE';
+          sendSystemNotice(connection, {
+            type: 'replay_complete',
+            matchId: params.matchId,
+            boundarySeq: cachedSeq,
+            replayedCount: sentCount,
+          });
           return;
         }
       }

@@ -1,4 +1,4 @@
-import { Lock, ShieldCheck, Users } from 'lucide-react';
+import { Activity, BarChart3, Radio } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { CricketIcon } from '../components/common/CricketIcon';
@@ -14,20 +14,19 @@ interface AuthLayoutProps {
 
 const HIGHLIGHTS = [
   {
-    Icon: ShieldCheck,
-    title: 'Server-Verified Roles',
-    description: 'Fan and administrator permissions are strictly enforced on the backend.',
+    Icon: Radio,
+    title: 'Ball-by-ball live scores',
+    description: 'Follow every run, boundary, extra, and wicket as it happens.',
   },
   {
-    Icon: Lock,
-    title: 'Protected Credentials',
-    description: 'Passwords use Argon2id hashing and short-lived HS256 bearer tokens.',
+    Icon: Activity,
+    title: 'Full match scorecards',
+    description: 'Track active batters, bowling figures, fall of wickets, and over summaries.',
   },
   {
-    Icon: Users,
-    title: 'In-Memory Sessions',
-    description:
-      'Tokens are held only in memory for this phase; refreshing the page requires signing in again.',
+    Icon: BarChart3,
+    title: 'Innings insights',
+    description: 'Explore run progression, boundary distribution, and team comparisons.',
   },
 ] as const;
 
@@ -40,10 +39,9 @@ export function AuthLayout({
   children,
 }: AuthLayoutProps) {
   return (
-    <div className="mx-auto grid w-full max-w-5xl grid-cols-1 overflow-hidden rounded-2xl border border-slate-800 bg-navy-900 shadow-xl lg:grid-cols-12">
+    <div className="mx-auto grid w-full max-w-5xl grid-cols-1 overflow-hidden rounded-2xl border border-border-subtle bg-navy-900 shadow-xl lg:grid-cols-12">
       {/* Cricket-inspired informational panel */}
-      <aside className="relative flex flex-col justify-between overflow-hidden border-b border-slate-800 bg-navy-950 p-6 sm:p-8 lg:col-span-5 lg:border-r lg:border-b-0 lg:p-10">
-        {/* Subtle geometric stadium boundary & pitch motif */}
+      <aside className="relative flex flex-col justify-between overflow-hidden border-b border-border-subtle bg-navy-950 p-6 sm:p-8 lg:col-span-5 lg:border-r lg:border-b-0 lg:p-10">
         <svg
           aria-hidden="true"
           viewBox="0 0 360 360"
@@ -83,17 +81,17 @@ export function AuthLayout({
           </div>
 
           <h2 className="mt-6 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-            Real-time match access, built on verified identity.
+            Every ball. Every moment.
           </h2>
           <p className="mt-2.5 text-sm leading-6 text-slate-400">
-            Sign in or create a fan account to prepare for live commentary, match Q&amp;A, and
-            fan chat in upcoming phases.
+            Stay close to the crease with instant live scores, ball-by-ball updates, and clean
+            match insights built for cricket fans.
           </p>
 
           <ul className="mt-8 space-y-4">
             {HIGHLIGHTS.map(({ Icon, title: itemTitle, description }) => (
               <li key={itemTitle} className="flex items-start gap-3">
-                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-800 bg-navy-900 text-emerald-400">
+                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-navy-900 text-emerald-400">
                   <Icon className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <div>
@@ -106,8 +104,7 @@ export function AuthLayout({
         </div>
 
         <p className="relative z-10 mt-8 text-xs text-slate-500">
-          Public registration creates <span className="font-medium text-slate-300">fan</span>{' '}
-          accounts only.
+          Live scores are open to everyone. Sign in to manage your fan account.
         </p>
       </aside>
 
@@ -123,7 +120,7 @@ export function AuthLayout({
 
           <div className="mt-6">{children}</div>
 
-          <p className="mt-6 border-t border-slate-800 pt-5 text-center text-sm text-slate-400">
+          <p className="mt-6 border-t border-border-subtle pt-5 text-center text-sm text-slate-400">
             {footerText}{' '}
             <Link
               to={footerLinkTo}

@@ -1,13 +1,32 @@
 @import "tailwindcss";
 
 @theme {
-  --color-navy-950: #060b14;
-  --color-navy-900: #0a1120;
-  --color-navy-850: #0f172a;
-  --color-navy-800: #162033;
+  /* Krikbuzz Live — Phase 6 Design Tokens */
+  --color-navy-950: #070d18;
+  --color-navy-900: #0b1322;
+  --color-navy-850: #101b2d;
+  --color-navy-800: #142238;
+  --color-navy-750: #192b45;
+  --color-border-subtle: #233248;
+
   --color-emerald-400: #34d399;
   --color-emerald-500: #10b981;
   --color-emerald-600: #059669;
+
+  --color-text-primary: #f8fafc;
+  --color-text-secondary: #a5b4c8;
+  --color-text-muted: #8494ac;
+
+  /* Cricket outcome semantics */
+  --color-outcome-four: #38bdf8;
+  --color-outcome-six: #a78bfa;
+  --color-outcome-wicket: #fb7185;
+  --color-outcome-extra: #fbbf24;
+
+  /* Team identity accents */
+  --color-cskx-gold: #f5c542;
+  --color-mtx-cyan: #22d3ee;
+  --color-mtx-blue: #2563eb;
 }
 
 @layer base {
@@ -26,7 +45,45 @@
 
   body {
     background-color: var(--color-navy-950);
-    color: #f8fafc;
+    color: var(--color-text-primary);
     min-height: 100vh;
+    overflow-x: hidden;
+  }
+}
+
+@keyframes kb-score-pulse {
+  0% {
+    color: #34d399;
+    transform: translateY(-1px);
+  }
+  100% {
+    color: #f8fafc;
+    transform: translateY(0);
+  }
+}
+
+@keyframes kb-delivery-enter {
+  0% {
+    opacity: 0.2;
+    transform: translateY(-4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.kb-score-bump {
+  animation: kb-score-pulse 320ms ease-out;
+}
+
+.kb-delivery-in {
+  animation: kb-delivery-enter 220ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kb-score-bump,
+  .kb-delivery-in {
+    animation: none;
   }
 }

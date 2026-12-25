@@ -387,3 +387,28 @@ sequenceDiagram
   - A 200-delivery post-commit ring buffer in `websocketServer.ts` serves short-lag reconnects and mid-tick bursts in `<1ms` without contending with the simulator's Neon `pg.Pool`.
   - Pure generation CPU averages `0.09ms` (max `0.32ms`); median steady-state commit interval is `2048ms` (`zero=0`), with occasional WAN spikes to remote Neon PostgreSQL (`>3000ms` during remote serverless latency bursts) that should be re-verified once co-located in the same cloud region.
 - **Single-instance limitation & future scaling:** Room state and `MatchEventPublisher` are in-process. Horizontal scaling across multiple backend instances requires plugging Redis Pub/Sub (or PostgreSQL `LISTEN/NOTIFY`) into `MatchEventPublisher` so every instance fans out committed deliveries to its local sockets.
+
+## Live Match Centre Frontend Architecture (Phase 6)
+
+### Component & Data Flow
+
+```mermaid
+flowchart LR
+    WS["Native WebSocket (/ws?matchId&since)"] --> Hook["useMatchSocket (replay_complete boundary)"]
+    Hook --> Dash["useMatchDashboard (1 socket per page)"]
+    REST["GET /scoreboard & GET /scorecard"] --> Dash
+    Dash --> Hero["LiveScoreboard + MatchSituation + ConnectionBadge"]
+    Dash --> Over["CurrentOver"]
+    Dash --> Tabs["MatchTabs (Live | Scorecard | Stats | Match Info)"]
+    Tabs --> Live["BattingCard + BowlingCard + DeliveryFeed/DeliveryItem"]
+    Tabs --> SC["Scorecard (2 innings, maidens, extras, FoW)"]
+    Tabs --> Stats["MatchStats (inline responsive SVG charts)"]
+    Tabs --> Info["MatchInfo (demo disclosure + squads)"]
+```
+
+- **Single shared WebSocket:** `useMatchDashboard` opens one `useMatchSocket` connection for the active match route (`/` → `"demo"`, `/match/:id` → `:id`), preventing duplicate sockets and stale REST overwrites (`freshSnapshot.lastSequence >= socket.lastSequence`).
+- **Active-cycle scorecard endpoint:** `GET /api/matches/:id/scorecard` (`server/src/services/scorecard.service.ts`) computes full two-innings batter stats, `didNotBat`, bowler stats with `maidens` (completed 6-legal-ball overs with 0 bowler-conceded runs, excluding byes/leg-byes), `extras`, `fallOfWickets`, full squads/roles, and active-cycle deliveries without scanning historical match cycles.
+- **Exact reconnection recovery boundary:** When switching a client from `REPLAYING` to `LIVE`, the server sends `{ type: "replay_complete", matchId, boundarySeq, replayedCount }` (also emitted with `replayedCount: 0` on the `goLiveFastPath` and exact count on the ring-buffer path). On the client, `shouldCountAsRecovered()` in `useMatchSocket.ts` counts only replay deliveries arriving before `replay_complete` during a reconnect — never initial load, duplicates, or subsequent live deliveries.
+- **Zero-dependency charts:** `MatchStats.tsx` renders responsive inline SVG visualizations (Runs per Over, Cumulative Score, Outcome Distribution, Innings Comparison) derived strictly from persisted active-cycle deliveries.
+- **Accessibility & responsiveness:** Semantic tablist with `ArrowLeft`/`ArrowRight` keyboard switching, `aria-live="polite"` status updates, tabular numerals (`tabular-nums`), horizontal table scroll wrappers for small viewports, and `prefers-reduced-motion` support.
+- **Known scaling note & telemetry follow-up:** `useMatchDashboard` currently triggers a `scorecard` + `scoreboard` REST refresh when `lastSequence` advances, which is clean and accurate for small fan counts; high-scale production should cache scorecards or compute incremental client updates directly from WS frames. In `websocketServer.ts`, the ring-buffer fast path omits `publishedAtMs` (unlike the live broadcast path), causing `testWebSocketLoad.ts` to fall back to DB `createdAt` when a delivery commits mid-upgrade.

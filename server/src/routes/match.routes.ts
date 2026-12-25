@@ -25,6 +25,10 @@ export function createMatchRouter(options: MatchRouterOptions = {}): Router {
     '/:id/scoreboard',
     (req, res, next) => void matchController.getScoreboard(req, res, next),
   );
+  router.get(
+    '/:id/scorecard',
+    (req, res, next) => void matchController.getScorecard(req, res, next),
+  );
 
   // Admin-only single-delivery simulation endpoint (uses the same transactional engine).
   router.post(

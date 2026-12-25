@@ -1,9 +1,16 @@
-import type { ScoreboardSnapshot } from '../types/match';
+import type { FullScorecard, ScoreboardSnapshot } from '../types/match';
 import { API_BASE_URL, apiClient } from './api';
 
 export async function fetchScoreboard(matchId: string): Promise<ScoreboardSnapshot> {
   const response = await apiClient.get<ScoreboardSnapshot>(
     `/matches/${encodeURIComponent(matchId)}/scoreboard`,
+  );
+  return response.data;
+}
+
+export async function fetchFullScorecard(matchId: string): Promise<FullScorecard> {
+  const response = await apiClient.get<FullScorecard>(
+    `/matches/${encodeURIComponent(matchId)}/scorecard`,
   );
   return response.data;
 }

@@ -8,9 +8,18 @@ Built for **AccioJob India AI Open Round 2**. The project is developed increment
 
 ## Current Development Status
 
-**Day 2 — Phase 5: Real-Time Native WebSocket Engine, Missed-Ball Recovery & 50-Client Load Verification** (implemented & verified)
+**Day 3 — Phase 6: Professional Live Cricket Match Centre, Mobile-First Dashboard & Real-Time Frontend Integration** (implemented; automated & WS checks verified; manual browser visual check pending)
 
-### Implemented in Phase 5
+### Implemented in Phase 6
+- **Professional sports UI design system** (`client/src/index.css`): Tailwind v4 `@theme` tokens (midnight navy `#070D18`–`#142238`, emerald `#10B981`/`#34D399`, boundary four `#38BDF8`, boundary six `#A78BFA`, wicket `#FB7185`, extras `#FBBF24`), tabular numbers, restrained `150–350ms` score-bump/delivery animations, and `prefers-reduced-motion` support
+- **Original brand & SVG team crests** (`client/src/components/dashboard/TeamCrest.tsx`): original geometric shields for **Chennai Strikers (`CSKX`)** and **Mumbai Titans (`MTX`)** — no copied team logos
+- **Public Live Match Centre at `/` and `/match/:id`** (`MatchDashboardPage.tsx`, `useMatchDashboard.ts`): single shared WebSocket connection backing the hero `LiveScoreboard`, `MatchSituation`, `CurrentOver` strip (supports 7+ ball overs), `MatchTabs` (`Live`, `Scorecard`, `Stats`, `Match Info` with keyboard arrow navigation), `BattingCard`, `BowlingCard`, `DeliveryFeed` (newest first, over grouping, pagination, scroll-away new-delivery button), `Scorecard`, inline SVG `MatchStats` charts, and `MatchInfo` (demo disclosure & squads)
+- **Read-only full scorecard endpoint:** `GET /api/matches/:id/scorecard` (`server/src/services/scorecard.service.ts`), strictly scoped to the active `MatchCycle`, including computed `maidens`, `didNotBat`, `fallOfWickets`, `extras`, full squads/roles, and active-cycle deliveries
+- **Exact reconnection recovery counter fix:** `server/src/websocket/replayService.ts` and `websocketServer.ts` emit `{ type: "replay_complete", matchId, boundarySeq, replayedCount }` right as the connection flips to `LIVE`, and `useMatchSocket.ts` exports pure `shouldCountAsRecovered()` so `recoveredCount` counts only reconnection replay deliveries (never initial load, normal live balls, or duplicates)
+- **Production navigation & auth copy polish:** sticky header with live status & account controls, `/live-test` removed from public navigation (still available directly as a dev diagnostic route), and technical jargon removed from `AuthLayout.tsx` and `SignupPage.tsx`
+- **Regression tests:** `server/tests/dashboard.regression.test.ts` (6 tests covering formatters, zero denominators, singular/plural match situations, 7+ ball overs, charts data, exact recovery counter behavior, and `GET /api/matches/:id/scorecard`). Total suite: **8/8 files, 73/73 passing**
+
+### Completed in Phase 5 & 5C
 - **Native WebSocket (`ws`) server** attached to the existing Node HTTP server on the same port (`5000` by default) at `/ws?matchId=<id>&since=<seq>` (no Socket.IO)
 - **Shared delivery serializer** (`server/src/websocket/messageSerializer.ts`) ensuring REST history and WebSocket broadcast payloads stay identical with mandatory top-level `type: "ball"` and integer `seq`
 - **Match room & connection management** (`MatchRoomManager`, `connectionManager.ts`, `heartbeat.ts`): room isolation, empty-room cleanup, 25s ping/pong heartbeats, 1 MiB `bufferedAmount` backpressure protection, single shared post-commit event listener
@@ -74,14 +83,20 @@ Built for **AccioJob India AI Open Round 2**. The project is developed increment
 - **Database verification script** (`server/src/scripts/checkDatabase.ts`) validating connectivity, counts, relationships, and applied migrations without exposing credentials
 - **Pure cricket domain helpers** (`server/src/utils/cricket.ts`) and unit tests (`server/tests/cricket.test.ts`, `server/tests/database.config.test.ts`)
 
+### Frontend Routes
+
+| Route | Access | Purpose |
+| --- | --- | --- |
+| `/` | Public | Live Match Centre defaulting to match `demo` |
+| `/match/:id` | Public | Live Match Centre for a specific match ID |
+| `/login` | Public | Fan/admin sign-in page |
+| `/signup` | Public | Public fan registration page |
+| `/live-test` | Direct dev route | Diagnostic WebSocket test page (hidden from public navigation) |
+
 ### Planned for Later Phases (Not Implemented Yet)
-- Authentication & role-based authorization (`jsonwebtoken`, `bcrypt`)
-- Native WebSocket server (`ws`) for real-time updates
-- Ball-by-ball cricket match simulator & live scoreboard
-- Replay API (`GET /api/matches/:id/balls?since=<seq>`)
 - AI-generated commentary & match-based AI Q&A
 - Fan chat & interactive leaderboard
-- Cloud deployment
+- Cloud deployment & cookie-based session persistence
 
 ## Technology Stack
 
@@ -249,6 +264,7 @@ npm.cmd run auth:create-admin
 | `GET` | `/api/matches` | Public | `200` | `{ "matches": [ { "id": "demo", ... } ] }` |
 | `GET` | `/api/matches/:id/balls?since=<seq>` | Public | `200` | `{ "balls": [ { "type": "ball", "seq": 1, ... } ] }` |
 | `GET` | `/api/matches/:id/scoreboard` | Public | `200` | Full database-backed scoreboard snapshot |
+| `GET` | `/api/matches/:id/scorecard` | Public | `200` | Active-cycle two-innings scorecard (batters, bowlers with maidens, extras, FoW, squads) |
 | `POST` | `/api/matches/:id/simulate` | Bearer JWT (`admin`) | `201` | Single committed `ball` event DTO |
 
 Send Bearer tokens on protected endpoints using:

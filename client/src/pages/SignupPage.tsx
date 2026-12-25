@@ -159,7 +159,7 @@ export function SignupPage() {
           label="Password"
           autoComplete="new-password"
           placeholder="Minimum 8 characters"
-          hint="Supports up to 128 characters. Spaces are preserved as entered."
+          hint="Use at least 8 characters for your account password."
           value={password}
           onChange={(event) => {
             setPassword(event.target.value);

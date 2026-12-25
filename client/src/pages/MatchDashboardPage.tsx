@@ -1,0 +1,155 @@
+import { AlertCircle, RefreshCw } from 'lucide-react';
+import { useState } from 'react';
+import { useParams } from 'react-router-dom';
+import { BattingCard } from '../components/dashboard/BattingCard';
+import { BowlingCard } from '../components/dashboard/BowlingCard';
+import { CurrentOver } from '../components/dashboard/CurrentOver';
+import { DeliveryFeed } from '../components/dashboard/DeliveryFeed';
+import { LiveScoreboard } from '../components/dashboard/LiveScoreboard';
+import { MatchInfo } from '../components/dashboard/MatchInfo';
+import { MatchStats } from '../components/dashboard/MatchStats';
+import { MatchTabs, type MatchTabId } from '../components/dashboard/MatchTabs';
+import { Scorecard } from '../components/dashboard/Scorecard';
+import { useMatchDashboard } from '../hooks/useMatchDashboard';
+
+export function MatchDashboardPage() {
+  const { id } = useParams<{ id?: string }>();
+  const matchId = id?.trim() || 'demo';
+  const [activeTab, setActiveTab] = useState<MatchTabId>('live');
+
+  const {
+    connectionStatus,
+    snapshot,
+    scorecard,
+    visibleBalls,
+    hasEarlierBalls,
+    loadEarlierBalls,
+    lastRecoveryBatchCount,
+    errorMessage,
+    isLoading,
+    retry,
+    scoreBumpKey,
+    latestBallSeq,
+  } = useMatchDashboard(matchId);
+
+  if (isLoading) {
+    return (
+      <div className="space-y-4" aria-busy="true" aria-label="Loading live match">
+        <div className="h-56 animate-pulse rounded-2xl border border-border-subtle bg-navy-900" />
+        <div className="h-24 animate-pulse rounded-2xl border border-border-subtle bg-navy-900" />
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <div className="h-64 animate-pulse rounded-2xl border border-border-subtle bg-navy-900 lg:col-span-5" />
+          <div className="h-64 animate-pulse rounded-2xl border border-border-subtle bg-navy-900 lg:col-span-7" />
+        </div>
+      </div>
+    );
+  }
+
+  if (!snapshot) {
+    return (
+      <section
+        role="alert"
+        className="mx-auto w-full max-w-lg rounded-2xl border border-border-subtle bg-navy-900 p-8 text-center"
+      >
+        <AlertCircle className="mx-auto h-8 w-8 text-rose-400" aria-hidden="true" />
+        <h1 className="mt-3 text-xl font-semibold text-white">Match Unavailable</h1>
+        <p className="mt-2 text-sm text-slate-400">
+          {errorMessage ?? 'Unable to load the requested match right now.'}
+        </p>
+        <button
+          type="button"
+          onClick={retry}
+          className="mt-5 inline-flex cursor-pointer items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-navy-950 transition-colors hover:bg-emerald-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
+        >
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          Try again
+        </button>
+      </section>
+    );
+  }
+
+  const activeBatters = (snapshot.batters ?? []).filter(
+    (b) => b.isOnStrike || b.isNonStriker,
+  );
+  const currentBowlerList = snapshot.currentBowler
+    ? [snapshot.currentBowler]
+    : (snapshot.bowlers ?? []).filter((b) => b.isCurrent).slice(0, 1);
+
+  return (
+    <div className="space-y-4 sm:space-y-5">
+      {errorMessage && connectionStatus !== 'LIVE' ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-100 sm:text-sm"
+        >
+          <span>{errorMessage}</span>
+          <button
+            type="button"
+            onClick={retry}
+            className="shrink-0 cursor-pointer rounded-md border border-amber-400/40 px-2.5 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/20"
+          >
+            Retry
+          </button>
+        </div>
+      ) : null}
+
+      <LiveScoreboard
+        snapshot={snapshot}
+        connectionStatus={connectionStatus}
+        scoreBumpKey={scoreBumpKey}
+        recoveryBatchCount={lastRecoveryBatchCount}
+      />
+
+      <CurrentOver
+        balls={visibleBalls}
+        currentLegalBalls={snapshot.legalBalls}
+        currentInnings={snapshot.inningsNumber}
+        currentCycle={snapshot.cycleNumber}
+      />
+
+      <MatchTabs activeTab={activeTab} onChange={setActiveTab} />
+
+      {activeTab === 'live' ? (
+        <div
+          id="panel-live"
+          role="tabpanel"
+          aria-labelledby="tab-live"
+          className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-start"
+        >
+          <div className="space-y-4 lg:col-span-5">
+            <BattingCard title="At the Crease" batters={activeBatters} />
+            <BowlingCard title="Current Bowler" bowlers={currentBowlerList} />
+          </div>
+
+          <div className="lg:col-span-7">
+            <DeliveryFeed
+              balls={visibleBalls}
+              latestBallSeq={latestBallSeq}
+              hasEarlierBalls={hasEarlierBalls}
+              onLoadEarlier={loadEarlierBalls}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {activeTab === 'scorecard' ? (
+        <div id="panel-scorecard" role="tabpanel" aria-labelledby="tab-scorecard">
+          <Scorecard scorecard={scorecard} />
+        </div>
+      ) : null}
+
+      {activeTab === 'stats' ? (
+        <div id="panel-stats" role="tabpanel" aria-labelledby="tab-stats">
+          <MatchStats scorecard={scorecard} />
+        </div>
+      ) : null}
+
+      {activeTab === 'info' ? (
+        <div id="panel-info" role="tabpanel" aria-labelledby="tab-info">
+          <MatchInfo scorecard={scorecard} />
+        </div>
+      ) : null}
+    </div>
+  );
+}

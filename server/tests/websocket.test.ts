@@ -294,10 +294,11 @@ describe('Real-Time WebSocket Engine & Replay Integration', () => {
     ]);
 
     const { ws, msgs } = await openSocketWithMessages(`${h.wsBase}/ws?matchId=demo&since=0`);
-    await waitFor(() => msgs.length === 6);
+    await waitFor(() => msgs.filter((m) => m.type === 'ball').length === 6);
 
-    expect(msgs.map((m) => m.seq)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(msgs.map((m) => `${m.cycleNumber}:${m.innings}`)).toEqual([
+    const ballMsgs = msgs.filter((m) => m.type === 'ball');
+    expect(ballMsgs.map((m) => m.seq)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(ballMsgs.map((m) => `${m.cycleNumber}:${m.innings}`)).toEqual([
       '1:1',
       '1:1',
       '1:2',
@@ -310,14 +311,14 @@ describe('Real-Time WebSocket Engine & Replay Integration', () => {
     const { ws: wsMid, msgs: midMsgs } = await openSocketWithMessages(
       `${h.wsBase}/ws?matchId=demo&since=3`,
     );
-    await waitFor(() => midMsgs.length === 3);
-    expect(midMsgs.map((m) => m.seq)).toEqual([4, 5, 6]);
+    await waitFor(() => midMsgs.filter((m) => m.type === 'ball').length === 3);
+    expect(midMsgs.filter((m) => m.type === 'ball').map((m) => m.seq)).toEqual([4, 5, 6]);
 
     // Duplicate publish is skipped.
     h.eventPublisher.publish(makeBall(6, 'demo'));
     h.commitBall(makeBall(7, 'demo', { cycleNumber: 2, innings: 1 }));
-    await waitFor(() => midMsgs.length === 4);
-    expect(midMsgs.map((m) => m.seq)).toEqual([4, 5, 6, 7]);
+    await waitFor(() => midMsgs.filter((m) => m.type === 'ball').length === 4);
+    expect(midMsgs.filter((m) => m.type === 'ball').map((m) => m.seq)).toEqual([4, 5, 6, 7]);
 
     ws.close();
     wsMid.close();
@@ -352,15 +353,15 @@ describe('Real-Time WebSocket Engine & Replay Integration', () => {
 
     const { ws, msgs } = await openSocketWithMessages(`${h.wsBase}/ws?matchId=demo&since=1`);
 
-    await waitFor(() => msgs.length === 5);
+    await waitFor(() => msgs.filter((m) => m.type === 'ball').length === 5);
 
     // Must deliver 2, 3, 4, 5, 6 with zero gaps, zero duplicates, strictly ascending!
-    expect(msgs.map((m) => m.seq)).toEqual([2, 3, 4, 5, 6]);
+    expect(msgs.filter((m) => m.type === 'ball').map((m) => m.seq)).toEqual([2, 3, 4, 5, 6]);
 
     // Continue seamlessly with live delivery 7.
     h.commitBall(makeBall(7));
-    await waitFor(() => msgs.length === 6);
-    expect(msgs.map((m) => m.seq)).toEqual([2, 3, 4, 5, 6, 7]);
+    await waitFor(() => msgs.filter((m) => m.type === 'ball').length === 6);
+    expect(msgs.filter((m) => m.type === 'ball').map((m) => m.seq)).toEqual([2, 3, 4, 5, 6, 7]);
 
     ws.close();
   });
@@ -371,13 +372,14 @@ describe('Real-Time WebSocket Engine & Replay Integration', () => {
 
     const { ws, msgs } = await openSocketWithMessages(`${h.wsBase}/ws?matchId=demo&since=99`);
 
-    await waitFor(() => msgs.length === 1);
+    await waitFor(() => msgs.length >= 2);
     expect(msgs[0].type).toBe('sync_notice');
     expect(msgs[0].latestSeq).toBe(2);
+    expect(msgs[1].type).toBe('replay_complete');
 
     h.commitBall(makeBall(3));
-    await waitFor(() => msgs.length === 2);
-    expect(msgs[1].seq).toBe(3);
+    await waitFor(() => msgs.some((m) => m.type === 'ball' && m.seq === 3));
+    expect(msgs.filter((m) => m.type === 'ball').map((m) => m.seq)).toEqual([3]);
 
     ws.close();
   });
@@ -391,9 +393,9 @@ describe('Real-Time WebSocket Engine & Replay Integration', () => {
     );
     const allMsgs = opened.map((entry) => entry.msgs);
 
-    await waitFor(() => allMsgs.every((list) => list.length === 5));
+    await waitFor(() => allMsgs.every((list) => list.filter((m) => m.type === 'ball').length === 5));
     for (const list of allMsgs) {
-      expect(list.map((m) => m.seq)).toEqual([1, 2, 3, 4, 5]);
+      expect(list.filter((m) => m.type === 'ball').map((m) => m.seq)).toEqual([1, 2, 3, 4, 5]);
     }
 
     await h.close();
@@ -427,8 +429,9 @@ describe('Real-Time WebSocket Engine & Replay Integration', () => {
     h.commitBall(makeBall(1));
     await waitFor(() => slowClosedCode === WS_CLOSE_SLOW_CLIENT);
     expect(slowClosedCode).toBe(WS_CLOSE_SLOW_CLIENT);
-    expect(fastMsgs).toHaveLength(1);
-    expect(fastMsgs[0].seq).toBe(1);
+    const fastBalls = fastMsgs.filter((m) => m.type === 'ball');
+    expect(fastBalls).toHaveLength(1);
+    expect(fastBalls[0].seq).toBe(1);
 
     fast.close();
   });
@@ -450,8 +453,10 @@ describe('Real-Time WebSocket Engine & Replay Integration', () => {
     const { ws: ws199, msgs: msgs199 } = await openSocketWithMessages(
       `${h.wsBase}/ws?matchId=demo&since=195`,
     );
-    await waitFor(() => msgs199.length === 4);
-    expect(msgs199.map((m) => m.seq)).toEqual([196, 197, 198, 199]);
+    await waitFor(() => msgs199.filter((m) => m.type === 'ball').length === 4);
+    expect(msgs199.filter((m) => m.type === 'ball').map((m) => m.seq)).toEqual([196, 197, 198, 199]);
+    const complete199 = msgs199.find((m) => m.type === 'replay_complete');
+    expect(complete199?.replayedCount).toBe(4);
     ws199.close();
 
     // Commit ball 200 (exact capacity boundary).
@@ -459,9 +464,10 @@ describe('Real-Time WebSocket Engine & Replay Integration', () => {
     const { ws: ws200, msgs: msgs200 } = await openSocketWithMessages(
       `${h.wsBase}/ws?matchId=demo&since=0`,
     );
-    await waitFor(() => msgs200.length === 200);
-    expect(msgs200[0].seq).toBe(1);
-    expect(msgs200[199].seq).toBe(200);
+    await waitFor(() => msgs200.filter((m) => m.type === 'ball').length === 200);
+    const balls200 = msgs200.filter((m) => m.type === 'ball');
+    expect(balls200[0].seq).toBe(1);
+    expect(balls200[199].seq).toBe(200);
     ws200.close();
 
     // Commit ball 201 (evicts seq 1 from ring buffer -> since=0 MUST fall back to DB!).
@@ -469,9 +475,10 @@ describe('Real-Time WebSocket Engine & Replay Integration', () => {
     const { ws: ws201, msgs: msgs201 } = await openSocketWithMessages(
       `${h.wsBase}/ws?matchId=demo&since=0`,
     );
-    await waitFor(() => msgs201.length === 201);
-    expect(msgs201[0].seq).toBe(1);
-    expect(msgs201[200].seq).toBe(201);
+    await waitFor(() => msgs201.filter((m) => m.type === 'ball').length === 201);
+    const balls201 = msgs201.filter((m) => m.type === 'ball');
+    expect(balls201[0].seq).toBe(1);
+    expect(balls201[200].seq).toBe(201);
     ws201.close();
   });
 
@@ -486,10 +493,10 @@ describe('Real-Time WebSocket Engine & Replay Integration', () => {
     h.eventPublisher.publish(makeBall(5));
 
     const { ws, msgs } = await openSocketWithMessages(`${h.wsBase}/ws?matchId=demo&since=0`);
-    await waitFor(() => msgs.length === 5);
+    await waitFor(() => msgs.filter((m) => m.type === 'ball').length === 5);
 
     // Client MUST receive 1, 2, 3, 4, 5 in strict order (zero silent skip of seq 3!).
-    expect(msgs.map((m) => m.seq)).toEqual([1, 2, 3, 4, 5]);
+    expect(msgs.filter((m) => m.type === 'ball').map((m) => m.seq)).toEqual([1, 2, 3, 4, 5]);
     ws.close();
   });
 });

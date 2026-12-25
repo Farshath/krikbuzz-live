@@ -190,6 +190,8 @@ export class ReplayService {
         return;
       }
 
+      const startSeq = connection.requestedSince;
+
       // Recoverable handling if client requests a sequence beyond stored history.
       if (connection.requestedSince > boundarySeq) {
         sendSystemNotice(connection, {
@@ -216,6 +218,13 @@ export class ReplayService {
       while (!connection.closed) {
         if (connection.liveBuffer.length === 0) {
           connection.mode = 'LIVE';
+          // Explicit boundary so clients can stop counting recovered deliveries deterministically.
+          sendSystemNotice(connection, {
+            type: 'replay_complete',
+            matchId: connection.matchId,
+            boundarySeq: connection.lastSentSeq,
+            replayedCount: Math.max(0, connection.lastSentSeq - startSeq),
+          });
           return;
         }
 
