@@ -3,6 +3,7 @@ import { buildMatchWebSocketUrl, fetchScoreboard } from '../services/match.servi
 import type {
   BallEvent,
   ChatMessageEvent,
+  CommentaryEvent,
   LeaderboardUpdateEvent,
   MatchSocketStatus,
   ScoreboardSnapshot,
@@ -28,6 +29,7 @@ export interface MatchSocketState {
   isLoading: boolean;
   latestLeaderboard: LeaderboardUpdateEvent | null;
   latestChatMessage: ChatMessageEvent | null;
+  latestCommentary: CommentaryEvent | null;
   disconnectManually: () => void;
   reconnectManually: () => void;
   simulateDrop: () => void;
@@ -204,6 +206,7 @@ export function useMatchSocket(matchId: string): MatchSocketState {
   const [isLoading, setIsLoading] = useState(true);
   const [latestLeaderboard, setLatestLeaderboard] = useState<LeaderboardUpdateEvent | null>(null);
   const [latestChatMessage, setLatestChatMessage] = useState<ChatMessageEvent | null>(null);
+  const [latestCommentary, setLatestCommentary] = useState<CommentaryEvent | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const socketRef = useRef<WebSocket | null>(null);
@@ -286,10 +289,16 @@ export function useMatchSocket(matchId: string): MatchSocketState {
           | BallEvent
           | LeaderboardUpdateEvent
           | ChatMessageEvent
+          | CommentaryEvent
           | { type?: string; error?: string; latestSeq?: number; replayedCount?: number };
         try {
           parsed = JSON.parse(String(event.data)) as BallEvent;
         } catch {
+          return;
+        }
+
+        if (parsed.type === 'commentary') {
+          setLatestCommentary(parsed as CommentaryEvent);
           return;
         }
 
@@ -500,6 +509,7 @@ export function useMatchSocket(matchId: string): MatchSocketState {
     isLoading,
     latestLeaderboard,
     latestChatMessage,
+    latestCommentary,
     disconnectManually,
     reconnectManually,
     simulateDrop,

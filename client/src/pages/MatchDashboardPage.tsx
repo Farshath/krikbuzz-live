@@ -33,6 +33,7 @@ export function MatchDashboardPage() {
     retry,
     scoreBumpKey,
     latestBallSeq,
+    commentaryBySeq,
     latestLeaderboard,
     latestChatMessage,
   } = useMatchDashboard(matchId);
@@ -136,6 +137,7 @@ export function MatchDashboardPage() {
             <DeliveryFeed
               balls={visibleBalls}
               allBalls={allCycleBalls}
+              commentaryBySeq={commentaryBySeq}
               latestBallSeq={latestBallSeq}
               hasEarlierBalls={hasEarlierBalls}
               onLoadEarlier={loadEarlierBalls}

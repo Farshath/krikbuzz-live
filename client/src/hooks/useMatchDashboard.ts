@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchFullScorecard } from '../services/match.service';
+import { fetchFullScorecard, fetchMatchCommentary } from '../services/match.service';
 import type {
   BallEvent,
   ChatMessageEvent,
+  CommentaryItem,
   ConnectionUiStatus,
   FullScorecard,
   LeaderboardUpdateEvent,
@@ -12,6 +13,7 @@ import { applyBallToScorecard } from '../utils/scorecardUpdater';
 import { useMatchSocket } from './useMatchSocket';
 
 const FEED_PAGE_SIZE = 18;
+const MAX_COMMENTARY_ITEMS = 300;
 
 export interface MatchDashboardState {
   connectionStatus: ConnectionUiStatus;
@@ -29,6 +31,7 @@ export interface MatchDashboardState {
   retry: () => void;
   scoreBumpKey: number;
   latestBallSeq: number | null;
+  commentaryBySeq: Record<number, CommentaryItem>;
   latestLeaderboard: LeaderboardUpdateEvent | null;
   latestChatMessage: ChatMessageEvent | null;
 }
@@ -50,12 +53,39 @@ export function useMatchDashboard(matchId: string): MatchDashboardState {
   const [visibleLimit, setVisibleLimit] = useState(FEED_PAGE_SIZE);
   const [scoreBumpKey, setScoreBumpKey] = useState(0);
   const [latestBallSeq, setLatestBallSeq] = useState<number | null>(null);
+  const [commentaryBySeq, setCommentaryBySeq] = useState<Record<number, CommentaryItem>>({});
 
   const prevRunsRef = useRef<number | null>(null);
   const scorecardFetchInFlightRef = useRef(false);
   const loadedCycleRef = useRef<number | null>(null);
   const latestRequestedCycleRef = useRef<number | null>(null);
+  const commentaryConnectedOnceRef = useRef(false);
+  const commentaryDisconnectedRef = useRef(false);
   const mountedRef = useRef(true);
+
+  const mergeCommentaryItems = useCallback((items: CommentaryItem[]) => {
+    if (items.length === 0) return;
+    setCommentaryBySeq((prev) => {
+      const next: Record<number, CommentaryItem> = { ...prev };
+      let changed = false;
+      for (const item of items) {
+        if (!next[item.seq]) {
+          next[item.seq] = item;
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      const keys = Object.keys(next)
+        .map(Number)
+        .sort((a, b) => b - a);
+      if (keys.length > MAX_COMMENTARY_ITEMS) {
+        for (const oldKey of keys.slice(MAX_COMMENTARY_ITEMS)) {
+          delete next[oldKey];
+        }
+      }
+      return next;
+    });
+  }, []);
 
   const loadScorecardOnce = useCallback(
     async (expectedCycle: number | null) => {
@@ -101,11 +131,70 @@ export function useMatchDashboard(matchId: string): MatchDashboardState {
     setVisibleLimit(FEED_PAGE_SIZE);
     prevRunsRef.current = null;
     setLatestBallSeq(null);
+    setCommentaryBySeq({});
+    commentaryConnectedOnceRef.current = false;
+    commentaryDisconnectedRef.current = false;
 
     return () => {
       mountedRef.current = false;
     };
   }, [matchId]);
+
+  // Hydrate persisted commentary ONCE on mount (zero per-ball REST polling).
+  useEffect(() => {
+    let cancelled = false;
+    void fetchMatchCommentary(matchId, { limit: 120 })
+      .then((res) => {
+        if (!cancelled && mountedRef.current) {
+          mergeCommentaryItems(res.items);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [matchId, mergeCommentaryItems]);
+
+  // Recover missed commentary ONCE on true WebSocket reconnect.
+  useEffect(() => {
+    if (socket.status === 'CONNECTED' && !socket.isSyncingReplay) {
+      if (commentaryConnectedOnceRef.current && commentaryDisconnectedRef.current) {
+        commentaryDisconnectedRef.current = false;
+        void fetchMatchCommentary(matchId, { limit: 120 })
+          .then((res) => {
+            if (mountedRef.current) {
+              mergeCommentaryItems(res.items);
+            }
+          })
+          .catch(() => undefined);
+      }
+      commentaryConnectedOnceRef.current = true;
+      return;
+    }
+    if (commentaryConnectedOnceRef.current && socket.status !== 'CONNECTED') {
+      commentaryDisconnectedRef.current = true;
+    }
+  }, [socket.status, socket.isSyncingReplay, matchId, mergeCommentaryItems]);
+
+  // Apply real-time WebSocket commentary events deduplicated by sequence (out-of-order safe).
+  useEffect(() => {
+    const evt = socket.latestCommentary;
+    if (!evt || evt.matchId !== matchId) {
+      return;
+    }
+    mergeCommentaryItems([
+      {
+        matchId: evt.matchId,
+        cycleNumber: evt.cycleNumber,
+        innings: evt.innings,
+        seq: evt.seq,
+        content: evt.commentary.content,
+        provider: evt.commentary.provider,
+        isAiGenerated: evt.commentary.isAiGenerated,
+        createdAt: evt.commentary.createdAt,
+      },
+    ]);
+  }, [socket.latestCommentary, matchId, mergeCommentaryItems]);
 
   // Fetch initial scorecard ONCE (and re-fetch ONLY when a new match cycle starts).
   useEffect(() => {
@@ -284,6 +373,7 @@ export function useMatchDashboard(matchId: string): MatchDashboardState {
     retry,
     scoreBumpKey,
     latestBallSeq,
+    commentaryBySeq,
     latestLeaderboard: socket.latestLeaderboard,
     latestChatMessage: socket.latestChatMessage,
   };

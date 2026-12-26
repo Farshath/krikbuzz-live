@@ -39,6 +39,10 @@ const envSchema = z.object({
   AI_MODERATION_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(8_000),
   AI_MAX_CONCURRENT_REQUESTS: z.coerce.number().int().min(1).max(16).default(2),
   AI_MAX_QUEUE_SIZE: z.coerce.number().int().min(0).max(64).default(10),
+  AI_COMMENTARY_ENABLED: z.enum(['true', 'false']).optional(),
+  AI_COMMENTARY_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(6_000),
+  AI_COMMENTARY_MAX_CONCURRENT: z.coerce.number().int().min(1).max(8).default(1),
+  AI_COMMENTARY_QUEUE_SIZE: z.coerce.number().int().min(1).max(64).default(20),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);
@@ -61,6 +65,13 @@ const simulatorEnabled =
   parsedEnv.data.SIMULATOR_ENABLED !== undefined
     ? parsedEnv.data.SIMULATOR_ENABLED === 'true'
     : !isTest;
+
+const commentaryEnabled =
+  parsedEnv.data.AI_COMMENTARY_ENABLED !== undefined
+    ? parsedEnv.data.AI_COMMENTARY_ENABLED === 'true'
+    : !isTest &&
+      (parsedEnv.data.AI_PROVIDER === 'ollama' ||
+        parsedEnv.data.MODERATION_PROVIDER === 'ollama');
 
 export const env = {
   port: parsedEnv.data.PORT,
@@ -85,6 +96,10 @@ export const env = {
   aiModerationTimeoutMs: parsedEnv.data.AI_MODERATION_TIMEOUT_MS,
   aiMaxConcurrentRequests: parsedEnv.data.AI_MAX_CONCURRENT_REQUESTS,
   aiMaxQueueSize: parsedEnv.data.AI_MAX_QUEUE_SIZE,
+  aiCommentaryEnabled: commentaryEnabled,
+  aiCommentaryTimeoutMs: parsedEnv.data.AI_COMMENTARY_TIMEOUT_MS,
+  aiCommentaryMaxConcurrent: parsedEnv.data.AI_COMMENTARY_MAX_CONCURRENT,
+  aiCommentaryQueueSize: parsedEnv.data.AI_COMMENTARY_QUEUE_SIZE,
 } as const;
 
 export interface JwtConfig {

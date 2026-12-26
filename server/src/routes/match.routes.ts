@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { createChatController } from '../controllers/chat.controller';
+import { createCommentaryController } from '../controllers/commentary.controller';
 import { createLeaderboardController } from '../controllers/leaderboard.controller';
 import { createMatchController, type MatchControllerDeps } from '../controllers/match.controller';
 import { createPredictionController } from '../controllers/prediction.controller';
@@ -35,6 +36,7 @@ export function createMatchRouter(options: MatchRouterOptions = {}): Router {
     options.chatService ?? createChatService(),
     options.chatRateLimiter ?? new RollingChatRateLimiter(),
   );
+  const commentaryController = createCommentaryController();
   const simulatorController = createSimulatorController(
     options.simulatorService ?? createSimulatorService(),
   );
@@ -75,6 +77,12 @@ export function createMatchRouter(options: MatchRouterOptions = {}): Router {
     '/:id/chat',
     requireAuth,
     (req, res, next) => void chatController.postMessage(req, res, next),
+  );
+
+  // Official M6 grounded AI ball-by-ball commentary read endpoint (recovery without polling).
+  router.get(
+    '/:id/commentary',
+    (req, res, next) => void commentaryController.listByMatch(req, res, next),
   );
 
   // Authenticated optional Phase 7A free fan achievement participation endpoints.

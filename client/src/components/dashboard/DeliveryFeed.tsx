@@ -1,11 +1,12 @@
 import { ArrowUp, ChevronDown } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { BallEvent } from '../../types/match';
+import type { BallEvent, CommentaryItem } from '../../types/match';
 import { DeliveryItem } from './DeliveryItem';
 
 interface DeliveryFeedProps {
   balls: BallEvent[];
   allBalls?: BallEvent[];
+  commentaryBySeq?: Record<number, CommentaryItem>;
   latestBallSeq: number | null;
   hasEarlierBalls: boolean;
   onLoadEarlier: () => void;
@@ -23,6 +24,7 @@ interface OverGroup {
 export function DeliveryFeed({
   balls,
   allBalls,
+  commentaryBySeq,
   latestBallSeq,
   hasEarlierBalls,
   onLoadEarlier,
@@ -144,6 +146,7 @@ export function DeliveryFeed({
                     key={ball.seq}
                     ball={ball}
                     isLatest={latestBallSeq === ball.seq}
+                    commentary={commentaryBySeq?.[ball.seq] ?? null}
                   />
                 ))}
               </div>

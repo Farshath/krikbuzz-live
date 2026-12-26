@@ -65,13 +65,30 @@ export interface ChatMessageEvent {
   message: PublicChatMessageEvent;
 }
 
+export interface CommentaryPayloadEvent {
+  content: string;
+  provider: string;
+  isAiGenerated: boolean;
+  createdAt: string;
+}
+
+export interface CommentaryEvent {
+  type: 'commentary';
+  matchId: string;
+  cycleNumber: number;
+  innings: number;
+  seq: number;
+  commentary: CommentaryPayloadEvent;
+}
+
 export type MatchDomainEvent =
   | BallEventDTO
   | MatchStartEvent
   | InningsEndEvent
   | MatchEndEvent
   | LeaderboardUpdateEvent
-  | ChatMessageEvent;
+  | ChatMessageEvent
+  | CommentaryEvent;
 
 export type MatchEventListener = (event: MatchDomainEvent) => void;
 

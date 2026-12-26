@@ -1,6 +1,7 @@
 import type {
   ChatHistoryResponse,
   ChatMessage,
+  CommentaryResponse,
   FullScorecard,
   LeaderboardCategory,
   LeaderboardResponse,
@@ -75,6 +76,22 @@ export async function postChatMessage(
   const response = await apiClient.post<{ message: ChatMessage }>(
     `/matches/${encodeURIComponent(matchId)}/chat`,
     { text },
+  );
+  return response.data;
+}
+
+export async function fetchMatchCommentary(
+  matchId: string,
+  options?: { since?: number; limit?: number },
+): Promise<CommentaryResponse> {
+  const response = await apiClient.get<CommentaryResponse>(
+    `/matches/${encodeURIComponent(matchId)}/commentary`,
+    {
+      params: {
+        ...(options?.since !== undefined ? { since: options.since } : {}),
+        ...(options?.limit !== undefined ? { limit: options.limit } : {}),
+      },
+    },
   );
   return response.data;
 }

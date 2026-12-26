@@ -3,6 +3,7 @@ import { createApp } from './app';
 import { disconnectDatabase } from './config/database';
 import { env } from './config/env';
 import { isOllamaConfigured, warmupOllamaModel } from './services/ai/ai.client';
+import { CommentaryWorker } from './services/commentary.service';
 import { createPredictionService } from './services/prediction.service';
 import { createSimulatorService } from './services/simulator.service';
 import { matchEventPublisher } from './simulator/matchEvents';
@@ -14,6 +15,8 @@ const DEMO_MATCH_ID = 'demo';
 interface ServerGlobals {
   __krikbuzzDemoScheduler?: SimulatorScheduler;
   __krikbuzzPredictionUnsub?: () => void;
+  __krikbuzzCommentaryUnsub?: () => void;
+  __krikbuzzCommentaryWorker?: CommentaryWorker;
 }
 const globalForScheduler = globalThis as unknown as ServerGlobals;
 
@@ -23,6 +26,26 @@ const app = createApp();
 const server = http.createServer(app);
 const wsHub = attachWebSocketServer(server);
 const predictionService = createPredictionService();
+
+// Clean up any stale commentary worker across hot reloads.
+if (globalForScheduler.__krikbuzzCommentaryUnsub) {
+  globalForScheduler.__krikbuzzCommentaryUnsub();
+}
+if (globalForScheduler.__krikbuzzCommentaryWorker) {
+  globalForScheduler.__krikbuzzCommentaryWorker.stop();
+}
+const commentaryWorker =
+  env.simulatorEnabled && !env.isTest ? new CommentaryWorker() : null;
+globalForScheduler.__krikbuzzCommentaryWorker = commentaryWorker ?? undefined;
+
+if (commentaryWorker) {
+  globalForScheduler.__krikbuzzCommentaryUnsub = matchEventPublisher.subscribe((event) => {
+    if (event.type === 'ball') {
+      // Strictly non-blocking enqueue — never delays simulator or ball WebSocket broadcast.
+      commentaryWorker.enqueue(event.matchId, event.seq);
+    }
+  });
+}
 
 // Attach ONE shared post-commit listener to score completed overs and finalize innings
 // WITHOUT adding any database work inside the simulator's FOR UPDATE ball transaction.
@@ -119,6 +142,21 @@ server.listen(env.port, () => {
           `[ai] Local moderation warm-up skipped (${res.errorCode ?? 'UNKNOWN'}) after ${res.durationMs}ms.`,
         );
       }
+      if (commentaryWorker) {
+        void commentaryWorker.recoverPending(DEMO_MATCH_ID, 10).catch((err) => {
+          console.error(
+            '[commentary] Startup recovery skipped:',
+            err instanceof Error ? err.message : 'Unknown error',
+          );
+        });
+      }
+    });
+  } else if (commentaryWorker) {
+    void commentaryWorker.recoverPending(DEMO_MATCH_ID, 10).catch((err) => {
+      console.error(
+        '[commentary] Startup recovery skipped:',
+        err instanceof Error ? err.message : 'Unknown error',
+      );
     });
   }
   startDemoSimulator();
@@ -148,6 +186,14 @@ function shutdown(signal: string): void {
   if (globalForScheduler.__krikbuzzPredictionUnsub) {
     globalForScheduler.__krikbuzzPredictionUnsub();
     globalForScheduler.__krikbuzzPredictionUnsub = undefined;
+  }
+  if (globalForScheduler.__krikbuzzCommentaryUnsub) {
+    globalForScheduler.__krikbuzzCommentaryUnsub();
+    globalForScheduler.__krikbuzzCommentaryUnsub = undefined;
+  }
+  if (globalForScheduler.__krikbuzzCommentaryWorker) {
+    globalForScheduler.__krikbuzzCommentaryWorker.stop();
+    globalForScheduler.__krikbuzzCommentaryWorker = undefined;
   }
 
   const forceExitTimer = setTimeout(() => {

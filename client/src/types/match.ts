@@ -247,6 +247,36 @@ export interface ChatMessageEvent {
   message: ChatMessage;
 }
 
+export interface CommentaryItem {
+  matchId: string;
+  cycleNumber: number;
+  innings: number;
+  seq: number;
+  content: string;
+  provider: string;
+  isAiGenerated: boolean;
+  createdAt: string;
+}
+
+export interface CommentaryResponse {
+  matchId: string;
+  items: CommentaryItem[];
+}
+
+export interface CommentaryEvent {
+  type: 'commentary';
+  matchId: string;
+  cycleNumber: number;
+  innings: number;
+  seq: number;
+  commentary: {
+    content: string;
+    provider: string;
+    isAiGenerated: boolean;
+    createdAt: string;
+  };
+}
+
 export interface LeaderboardUpdateEvent extends LeaderboardResponse {
   type: 'leaderboard_update';
 }

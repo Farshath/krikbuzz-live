@@ -1,14 +1,19 @@
-import type { BallEvent } from '../../types/match';
+import { Sparkles } from 'lucide-react';
+import type { BallEvent, CommentaryItem } from '../../types/match';
 import { buildFactualDeliveryText, getBallChip } from '../../utils/cricketFormatters';
 
 interface DeliveryItemProps {
   ball: BallEvent;
   isLatest: boolean;
+  commentary?: CommentaryItem | null;
 }
 
-export function DeliveryItem({ ball, isLatest }: DeliveryItemProps) {
+export function DeliveryItem({ ball, isLatest, commentary }: DeliveryItemProps) {
   const chip = getBallChip(ball);
-  const description = buildFactualDeliveryText(ball);
+  const factualFallback = buildFactualDeliveryText(ball);
+  const displayText = commentary?.content ?? factualFallback;
+  const isAi = commentary?.isAiGenerated === true;
+  const isDeterministicFallback = commentary !== undefined && commentary !== null && !isAi;
 
   const highlightBorder = ball.isWicket
     ? 'border-l-2 border-l-outcome-wicket bg-outcome-wicket/[0.04]'
@@ -38,7 +43,7 @@ export function DeliveryItem({ ball, isLatest }: DeliveryItemProps) {
 
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <p className="text-sm leading-5 text-slate-100">{description}</p>
+          <p className="text-sm leading-5 text-slate-100">{displayText}</p>
           {ball.isFreeHit ? (
             <span className="rounded border border-outcome-extra/40 bg-outcome-extra/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200 uppercase">
               Free Hit
@@ -46,10 +51,36 @@ export function DeliveryItem({ ball, isLatest }: DeliveryItemProps) {
           ) : null}
         </div>
 
-        <p className="mt-1 text-xs text-slate-400 tabular-nums">
-          Score: <span className="font-medium text-slate-200">{ball.scoreAfter.runs}/{ball.scoreAfter.wickets}</span>{' '}
-          ({ball.scoreAfter.overs} ov)
-        </p>
+        <div className="mt-1 flex min-h-[18px] flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-400 tabular-nums">
+          <span>
+            Score:{' '}
+            <span className="font-medium text-slate-200">
+              {ball.scoreAfter.runs}/{ball.scoreAfter.wickets}
+            </span>{' '}
+            ({ball.scoreAfter.overs} ov)
+          </span>
+
+          {isAi ? (
+            <span
+              className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300"
+              title="Grounded AI-generated commentary"
+            >
+              <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
+              AI
+            </span>
+          ) : isDeterministicFallback ? (
+            <span
+              className="rounded-full border border-border-subtle bg-navy-850 px-1.5 py-0.5 text-[10px] font-medium text-slate-400"
+              title="Deterministic factual summary (AI commentary unavailable)"
+            >
+              Factual
+            </span>
+          ) : isLatest ? (
+            <span className="text-[10px] text-slate-500" aria-live="polite">
+              Generating AI commentary...
+            </span>
+          ) : null}
+        </div>
       </div>
     </article>
   );
