@@ -1,7 +1,7 @@
-import { BarChart3, Info, ListOrdered, Radio } from 'lucide-react';
+import { BarChart3, Info, ListOrdered, Radio, Trophy } from 'lucide-react';
 import { useRef, type KeyboardEvent } from 'react';
 
-export type MatchTabId = 'live' | 'scorecard' | 'stats' | 'info';
+export type MatchTabId = 'live' | 'scorecard' | 'stats' | 'leaderboard' | 'info';
 
 interface MatchTabsProps {
   activeTab: MatchTabId;
@@ -10,8 +10,9 @@ interface MatchTabsProps {
 
 const TABS: Array<{ id: MatchTabId; label: string; shortLabel?: string; Icon: typeof Radio }> = [
   { id: 'live', label: 'Live', Icon: Radio },
-  { id: 'scorecard', label: 'Scorecard', Icon: ListOrdered },
+  { id: 'scorecard', label: 'Scorecard', shortLabel: 'Card', Icon: ListOrdered },
   { id: 'stats', label: 'Stats', Icon: BarChart3 },
+  { id: 'leaderboard', label: 'Leaderboard', shortLabel: 'Ranks', Icon: Trophy },
   { id: 'info', label: 'Match Info', shortLabel: 'Info', Icon: Info },
 ];
 
@@ -54,17 +55,17 @@ export function MatchTabs({ activeTab, onChange }: MatchTabsProps) {
             tabIndex={isActive ? 0 : -1}
             onClick={() => onChange(id)}
             onKeyDown={(event) => handleKeyDown(event, index)}
-            className={`inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-emerald-400 min-[360px]:gap-1.5 min-[360px]:px-2.5 min-[360px]:text-xs sm:flex-none sm:px-4 sm:text-sm ${
+            className={`inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg px-1.5 text-[11px] font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-emerald-400 min-[360px]:gap-1.5 min-[360px]:px-2 min-[360px]:text-xs sm:flex-none sm:px-4 sm:text-sm ${
               isActive
                 ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/40'
                 : 'text-slate-400 hover:bg-navy-850 hover:text-slate-200'
             }`}
           >
-            <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
+            <Icon className="hidden h-3.5 w-3.5 shrink-0 min-[360px]:inline sm:h-4 sm:w-4" aria-hidden="true" />
             {shortLabel ? (
               <>
-                <span className="min-[380px]:hidden">{shortLabel}</span>
-                <span className="hidden min-[380px]:inline">{label}</span>
+                <span className="min-[440px]:hidden">{shortLabel}</span>
+                <span className="hidden min-[440px]:inline">{label}</span>
               </>
             ) : (
               <span>{label}</span>

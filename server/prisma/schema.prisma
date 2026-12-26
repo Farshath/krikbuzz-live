@@ -69,20 +69,27 @@ enum ModerationStatus {
   REMOVED
 }
 
+enum ParticipationType {
+  MATCH_CHECK_IN
+  INNINGS_ENGAGEMENT
+}
+
 // ---------------------------------------------------------------------------
 // Models
 // ---------------------------------------------------------------------------
 
 model User {
-  id              String           @id @default(cuid())
+  id              String             @id @default(cuid())
   name            String
-  email           String           @unique
+  email           String             @unique
   passwordHash    String
-  role            UserRole         @default(FAN)
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  role            UserRole           @default(FAN)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
   chatMessages    ChatMessage[]
   refreshSessions RefreshSession[]
+  participations  FanParticipation[]
+  pointLedger     FanPointLedger[]
 
   @@map("users")
 }
@@ -162,6 +169,8 @@ model Match {
   cycles          MatchCycle[]
   balls           Ball[]
   chatMessages    ChatMessage[]
+  participations  FanParticipation[]
+  pointLedger     FanPointLedger[]
 
   @@index([status])
   @@index([teamAId])
@@ -180,9 +189,11 @@ model MatchCycle {
   completedAt  DateTime?
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
-  match        Match       @relation(fields: [matchId], references: [id], onDelete: Restrict)
-  winnerTeam   Team?       @relation("MatchCycleWinner", fields: [winnerTeamId], references: [id], onDelete: Restrict)
-  innings      Innings[]
+  match          Match              @relation(fields: [matchId], references: [id], onDelete: Restrict)
+  winnerTeam     Team?              @relation("MatchCycleWinner", fields: [winnerTeamId], references: [id], onDelete: Restrict)
+  innings        Innings[]
+  participations FanParticipation[]
+  pointLedger    FanPointLedger[]
 
   @@unique([matchId, cycleNumber])
   @@index([matchId, status])
@@ -298,4 +309,50 @@ model InningsSummary {
   innings    Innings  @relation(fields: [inningsId], references: [id], onDelete: Restrict)
 
   @@map("innings_summaries")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 7 — Free Fan Participation & Non-Redeemable Points Ledger
+// ---------------------------------------------------------------------------
+
+model FanParticipation {
+  id            String            @id @default(cuid())
+  userId        String
+  matchId       String
+  matchCycleId  String
+  type          ParticipationType
+  referenceKey  String
+  pointsAwarded Int
+  note          String?
+  createdAt     DateTime          @default(now())
+  user          User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  match         Match             @relation(fields: [matchId], references: [id], onDelete: Restrict)
+  matchCycle    MatchCycle        @relation(fields: [matchCycleId], references: [id], onDelete: Restrict)
+  ledgerEntry   FanPointLedger?
+
+  @@unique([userId, matchCycleId, type, referenceKey])
+  @@index([matchId, matchCycleId])
+  @@index([matchCycleId, userId])
+  @@index([userId, matchId, createdAt])
+  @@map("fan_participations")
+}
+
+model FanPointLedger {
+  id              String           @id @default(cuid())
+  userId          String
+  matchId         String
+  matchCycleId    String
+  participationId String           @unique
+  points          Int
+  reason          String
+  createdAt       DateTime         @default(now())
+  user            User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  match           Match            @relation(fields: [matchId], references: [id], onDelete: Restrict)
+  matchCycle      MatchCycle       @relation(fields: [matchCycleId], references: [id], onDelete: Restrict)
+  participation   FanParticipation @relation(fields: [participationId], references: [id], onDelete: Restrict)
+
+  @@index([matchId, userId])
+  @@index([matchCycleId, userId])
+  @@index([userId, createdAt])
+  @@map("fan_point_ledger")
 }

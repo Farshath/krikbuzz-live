@@ -169,3 +169,55 @@ export interface ScoreboardSnapshot {
 
 export type MatchSocketStatus = 'CONNECTING' | 'CONNECTED' | 'RECONNECTING' | 'OFFLINE' | 'ERROR';
 export type ConnectionUiStatus = 'LIVE' | 'CATCHING_UP' | 'RECONNECTING' | 'OFFLINE' | 'ERROR';
+
+export interface LeaderboardEntry {
+  rank: number;
+  userId: string;
+  displayName: string;
+  totalPoints: number;
+  participationCount: number;
+}
+
+export interface LeaderboardResponse {
+  matchId: string;
+  cycleNumber: number;
+  scope: 'current' | 'all';
+  version: number;
+  updatedAt: string;
+  totalParticipants: number;
+  entries: LeaderboardEntry[];
+}
+
+export interface LeaderboardUpdateEvent extends LeaderboardResponse {
+  type: 'leaderboard_update';
+}
+
+export interface ParticipationActivity {
+  type: 'MATCH_CHECK_IN' | 'INNINGS_ENGAGEMENT';
+  inningsNumber?: 1 | 2;
+  label: string;
+  points: number;
+  completed: boolean;
+  available: boolean;
+}
+
+export interface ParticipationHistoryItem {
+  id: string;
+  type: 'MATCH_CHECK_IN' | 'INNINGS_ENGAGEMENT';
+  cycleNumber: number;
+  referenceKey: string;
+  pointsAwarded: number;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface MyParticipationResponse {
+  matchId: string;
+  cycleNumber: number;
+  currentInnings: number;
+  rank: number | null;
+  totalPoints: number;
+  participationCount: number;
+  availableActivities: ParticipationActivity[];
+  history: ParticipationHistoryItem[];
+}

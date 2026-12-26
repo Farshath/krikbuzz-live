@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchFullScorecard } from '../services/match.service';
-import type { BallEvent, ConnectionUiStatus, FullScorecard, ScoreboardSnapshot } from '../types/match';
+import type {
+  BallEvent,
+  ConnectionUiStatus,
+  FullScorecard,
+  LeaderboardUpdateEvent,
+  ScoreboardSnapshot,
+} from '../types/match';
 import { applyBallToScorecard } from '../utils/scorecardUpdater';
 import { useMatchSocket } from './useMatchSocket';
 
@@ -22,6 +28,7 @@ export interface MatchDashboardState {
   retry: () => void;
   scoreBumpKey: number;
   latestBallSeq: number | null;
+  latestLeaderboard: LeaderboardUpdateEvent | null;
 }
 
 /**
@@ -275,5 +282,6 @@ export function useMatchDashboard(matchId: string): MatchDashboardState {
     retry,
     scoreBumpKey,
     latestBallSeq,
+    latestLeaderboard: socket.latestLeaderboard,
   };
 }

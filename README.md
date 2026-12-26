@@ -8,7 +8,24 @@ Built for **AccioJob India AI Open Round 2**. The project is developed increment
 
 ## Current Development Status
 
-**Day 3 — Phase 6B: Dashboard Performance Optimization, HttpOnly Refresh Session Persistence, UI Polish & Regression Validation** (implemented & verified)
+**Day 3 — Phase 7: Free Fan Engagement & Live Leaderboard** (implemented & validating)
+
+### Implemented in Phase 7
+- **Additive PostgreSQL schema (`20261225233000_add_fan_participation_and_points`):** `FanParticipation` (`fan_participations`) and immutable `FanPointLedger` (`fan_point_ledger`) with `ParticipationType` (`MATCH_CHECK_IN` = 10 pts, `INNINGS_ENGAGEMENT` = 5 pts), non-negative `CHECK` constraints, `ON DELETE RESTRICT`, and unique `(userId, matchCycleId, type, referenceKey)` duplicate prevention.
+- **100% free, non-redeemable points:** achievement points have no monetary or redeemable value; no payments, stakes, purchases, or financial rewards exist. No fake leaderboard users or hardcoded scores are seeded.
+- **Public & authenticated APIs:**
+  - `GET /api/matches/:id/leaderboard?scope=current|all&limit=50` (public — deterministic tie ranking `1, 1, 3`, batched `groupBy` aggregation, **zero N+1 queries**, exposes only `rank`, `userId`, `displayName`, `totalPoints`, `participationCount` — never email/hash/role/tokens).
+  - `GET /api/matches/:id/participation/me` (`requireAuth` — personal rank, points, activities, and history).
+  - `POST /api/matches/:id/participation` (`requireAuth` — strict Zod `.strict()` rejects client-supplied `points`/`userId`/`rank`/`role`; server assigns points atomically inside `prisma.$transaction`; `P2002` returns `409 Conflict`).
+- **Real-time `leaderboard_update` WebSocket event:** published strictly post-commit onto `MatchEventPublisher`, serialized once per room, completely separate from `type: "ball"` and integer `seq` ordering, guarded monotonically by `version` on the client.
+- **Dashboard Leaderboard tab:** `LeaderboardCard` (Trophy icon, top-3 distinction, scope toggle, loading skeleton, error + retry, accessible empty state, current-user highlight) and `FanParticipationPanel` (guest prompt, free-points disclosure, activity claim buttons, personal rank card, history).
+- **Milestone classification & pending requirements:**
+  - **M4 — Predictions and leaderboard:** **Partial** — live public leaderboard (`GET /api/matches/:id/leaderboard`) and real-time `leaderboard_update` events are implemented; the existing match check-in and innings engagement activities are **additional free features** and do **not** establish complete M4 compliance (match predictions are still pending).
+  - **M5 — Fan chat and moderation:** Pending (not implemented yet).
+  - **M6 — AI commentary and grounded Q&A:** Pending (not implemented yet).
+  - **M7 — Product quality:** In progress (responsive dashboard, testing, accessibility, and deployment hardening).
+
+### Completed in Phase 6B
 
 ### Implemented in Phase 6B
 - **Zero per-ball REST refetches (`client/src/utils/scorecardUpdater.ts`, `useMatchDashboard.ts`):** initial load fetches `GET /scoreboard` and `GET /scorecard` **once**; incoming WebSocket `ball` events update batters, bowlers (including maidens), extras, `didNotBat`, `fallOfWickets`, charts, and hero scoreboard incrementally in memory (reducing 50 clients × 20 balls from `~2,100` HTTP requests to `100` initial requests — **0 per live delivery**). A single authoritative REST refresh runs only on match-cycle rollover (`cycleNumber` change) or manual retry.
@@ -277,6 +294,9 @@ npm.cmd run auth:create-admin
 | `GET` | `/api/matches/:id/balls?since=<seq>` | Public | `200` | `{ "balls": [ { "type": "ball", "seq": 1, ... } ] }` |
 | `GET` | `/api/matches/:id/scoreboard` | Public | `200` | Full database-backed scoreboard snapshot |
 | `GET` | `/api/matches/:id/scorecard` | Public | `200` | Active-cycle two-innings scorecard (batters, bowlers with maidens, extras, FoW, squads) |
+| `GET` | `/api/matches/:id/leaderboard?scope=current\|all&limit=50` | Public | `200` | Live match leaderboard (public display names & free points only) |
+| `GET` | `/api/matches/:id/participation/me` | Bearer JWT | `200` | Authenticated fan rank, available free activities, and history |
+| `POST` | `/api/matches/:id/participation` | Bearer JWT | `201` | Records free check-in / innings engagement (`409` on duplicate) |
 | `POST` | `/api/matches/:id/simulate` | Bearer JWT (`admin`) | `201` | Single committed `ball` event DTO |
 
 Send Bearer tokens on protected endpoints using:

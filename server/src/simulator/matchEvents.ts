@@ -30,7 +30,31 @@ export interface MatchEndEvent {
   timestamp: string;
 }
 
-export type MatchDomainEvent = BallEventDTO | MatchStartEvent | InningsEndEvent | MatchEndEvent;
+export interface LeaderboardEntryEvent {
+  rank: number;
+  userId: string;
+  displayName: string;
+  totalPoints: number;
+  participationCount: number;
+}
+
+export interface LeaderboardUpdateEvent {
+  type: 'leaderboard_update';
+  matchId: string;
+  cycleNumber: number;
+  scope: 'current' | 'all';
+  version: number;
+  updatedAt: string;
+  totalParticipants: number;
+  entries: LeaderboardEntryEvent[];
+}
+
+export type MatchDomainEvent =
+  | BallEventDTO
+  | MatchStartEvent
+  | InningsEndEvent
+  | MatchEndEvent
+  | LeaderboardUpdateEvent;
 
 export type MatchEventListener = (event: MatchDomainEvent) => void;
 

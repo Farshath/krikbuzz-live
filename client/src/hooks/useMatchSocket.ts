@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { buildMatchWebSocketUrl, fetchScoreboard } from '../services/match.service';
-import type { BallEvent, MatchSocketStatus, ScoreboardSnapshot } from '../types/match';
+import type {
+  BallEvent,
+  LeaderboardUpdateEvent,
+  MatchSocketStatus,
+  ScoreboardSnapshot,
+} from '../types/match';
 import { formatRequiredRunRate, formatRunRate } from '../utils/cricketFormatters';
 
 const BACKOFF_STEPS_MS = [1000, 2000, 4000, 8000, 16000];
@@ -20,6 +25,7 @@ export interface MatchSocketState {
   sessionConnections: number;
   errorMessage: string | null;
   isLoading: boolean;
+  latestLeaderboard: LeaderboardUpdateEvent | null;
   disconnectManually: () => void;
   reconnectManually: () => void;
   simulateDrop: () => void;
@@ -194,6 +200,7 @@ export function useMatchSocket(matchId: string): MatchSocketState {
   const [sessionConnections, setSessionConnections] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [latestLeaderboard, setLatestLeaderboard] = useState<LeaderboardUpdateEvent | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const socketRef = useRef<WebSocket | null>(null);
@@ -274,10 +281,27 @@ export function useMatchSocket(matchId: string): MatchSocketState {
 
         let parsed:
           | BallEvent
+          | LeaderboardUpdateEvent
           | { type?: string; error?: string; latestSeq?: number; replayedCount?: number };
         try {
           parsed = JSON.parse(String(event.data)) as BallEvent;
         } catch {
+          return;
+        }
+
+        if (parsed.type === 'leaderboard_update') {
+          const lbEvent = parsed as LeaderboardUpdateEvent;
+          setLatestLeaderboard((prev) => {
+            if (
+              prev &&
+              prev.matchId === lbEvent.matchId &&
+              prev.cycleNumber === lbEvent.cycleNumber &&
+              prev.version > lbEvent.version
+            ) {
+              return prev;
+            }
+            return lbEvent;
+          });
           return;
         }
 
@@ -465,6 +489,7 @@ export function useMatchSocket(matchId: string): MatchSocketState {
     sessionConnections,
     errorMessage,
     isLoading,
+    latestLeaderboard,
     disconnectManually,
     reconnectManually,
     simulateDrop,

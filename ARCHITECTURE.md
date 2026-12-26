@@ -418,5 +418,19 @@ flowchart LR
   - **Session persistence lifecycle (Phase 6B):**
     - Signup/login keep the exact JSON contract (`{ token, user }`) while setting an `HttpOnly` refresh cookie (`krikbuzz_rt`, `Path=/api/auth`, `SameSite=Lax`, `Secure` in production) backed by the additive `refresh_sessions` table (`tokenHash` SHA-256, `familyId` for reuse detection, `expiresAt`, `revokedAt`, `replacedByTokenHash`).
     - A non-sensitive boolean hint cookie (`krikbuzz_has_session=1`, `Path=/`) prevents anonymous guests from firing expected `401` refresh calls on page load.
-    - `POST /api/auth/refresh` verifies CSRF `Origin`/`Referer`, atomically rotates the refresh token in a conditional Prisma transaction, revokes the entire `familyId` on token reuse, and returns a fresh access token.
+    - `POST /api/auth/refresh` verifies CSRF `Origin`/`Referer`, atomically rotates the refresh token in a conditional Prisma transaction, revokes the entire `familyId` on token reuse (with a `10s` grace window for aborted reloads / concurrent tabs while keeping logout immediately irrevocable), and returns a fresh access token.
     - `AuthContext.tsx` uses a single-flight mutex for concurrent refreshes and `BroadcastChannel('krikbuzz-auth')` for cross-tab logout/login synchronization without transmitting tokens.
+
+## Fan Engagement & Live Leaderboard Architecture (Phase 7)
+
+- **Schema (`20261225233000_add_fan_participation_and_points`):**
+  - `FanParticipation` (`fan_participations`): records free participation (`MATCH_CHECK_IN`, `INNINGS_ENGAGEMENT`) scoped to `(userId, matchId, matchCycleId)` with unique `(userId, matchCycleId, type, referenceKey)` duplicate protection and `CHECK ("pointsAwarded" >= 0)`.
+  - `FanPointLedger` (`fan_point_ledger`): immutable 1:1 auditable points ledger (`participationId @unique`, `CHECK ("points" >= 0)`). All foreign keys use `ON DELETE RESTRICT`.
+- **Server-enforced scoring & privacy:** `participationSchema` uses Zod `.strict()` so client-supplied `points`, `userId`, `rank`, or `role` are rejected (`400`). Aggregation uses a single PostgreSQL `groupBy` query plus one batched `user.findMany` selecting **only** `{ id, name }`. Deterministic competition tie-ranking (`1, 1, 3`) sorts by `totalPoints DESC`, `participationCount DESC`, `lastParticipatedAt ASC`, `displayName ASC`, `userId ASC`.
+- **Real-time event separation:** After committing `FanParticipation` + `FanPointLedger` in `prisma.$transaction`, `leaderboard.service.ts` computes the leaderboard **once** and publishes `{ type: "leaderboard_update", version, ... }` onto `MatchEventPublisher`. `websocketServer.ts` broadcasts it once to live room subscribers without touching `type: "ball"`, `knownLatestSeq`, or the ball ring buffer. Clients ignore updates with `version <= lastVersion`.
+- **Known limitations & milestone coverage:**
+  - **Restart-safe version:** Leaderboard `version` uses a monotonic epoch-millisecond timestamp (`Math.max(Date.now(), prev + 1)`) so browsers connected before a server restart continue accepting post-restart updates without resetting below cached versions. Clients also re-fetch `/leaderboard` once upon WebSocket reconnection to recover updates missed while offline and guard REST responses against overwriting newer WS events.
+  - **M4 — Predictions and leaderboard (Partial):** Live leaderboard infrastructure is implemented; existing match check-in and innings engagement activities are additional free features and do **not** establish complete M4 compliance (predictions are pending).
+  - **M5 — Fan chat and moderation:** Pending.
+  - **M6 — AI commentary and grounded Q&A:** Pending.
+  - **M7 — Product quality:** Ongoing.

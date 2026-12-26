@@ -5,6 +5,7 @@ import { BattingCard } from '../components/dashboard/BattingCard';
 import { BowlingCard } from '../components/dashboard/BowlingCard';
 import { CurrentOver } from '../components/dashboard/CurrentOver';
 import { DeliveryFeed } from '../components/dashboard/DeliveryFeed';
+import { LeaderboardTab } from '../components/dashboard/LeaderboardTab';
 import { LiveScoreboard } from '../components/dashboard/LiveScoreboard';
 import { MatchInfo } from '../components/dashboard/MatchInfo';
 import { MatchStats } from '../components/dashboard/MatchStats';
@@ -31,6 +32,7 @@ export function MatchDashboardPage() {
     retry,
     scoreBumpKey,
     latestBallSeq,
+    latestLeaderboard,
   } = useMatchDashboard(matchId);
 
   if (isLoading) {
@@ -144,6 +146,17 @@ export function MatchDashboardPage() {
       {activeTab === 'stats' ? (
         <div id="panel-stats" role="tabpanel" aria-labelledby="tab-stats" className="scroll-mt-28">
           <MatchStats scorecard={scorecard} />
+        </div>
+      ) : null}
+
+      {activeTab === 'leaderboard' ? (
+        <div id="panel-leaderboard" role="tabpanel" aria-labelledby="tab-leaderboard" className="scroll-mt-28">
+          <LeaderboardTab
+            matchId={matchId}
+            cycleNumber={snapshot.cycleNumber}
+            liveLeaderboard={latestLeaderboard}
+            isLiveConnected={connectionStatus === 'LIVE'}
+          />
         </div>
       ) : null}
 
