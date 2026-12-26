@@ -2,6 +2,7 @@ import http from 'node:http';
 import { createApp } from './app';
 import { disconnectDatabase } from './config/database';
 import { env } from './config/env';
+import { isOllamaConfigured, warmupOllamaModel } from './services/ai/ai.client';
 import { createPredictionService } from './services/prediction.service';
 import { createSimulatorService } from './services/simulator.service';
 import { matchEventPublisher } from './simulator/matchEvents';
@@ -52,6 +53,7 @@ globalForScheduler.__krikbuzzPredictionUnsub = matchEventPublisher.subscribe((ev
 });
 
 let scheduler: SimulatorScheduler | null = null;
+let warmupController: AbortController | null = null;
 
 function startDemoSimulator(): void {
   if (!env.simulatorEnabled) {
@@ -107,6 +109,18 @@ server.listen(env.port, () => {
       err instanceof Error ? err.message : 'Unknown error',
     );
   });
+  if (isOllamaConfigured() && !env.isTest) {
+    warmupController = new AbortController();
+    void warmupOllamaModel({ timeoutMs: 25_000, signal: warmupController.signal }).then((res) => {
+      if (res.ok) {
+        console.log(`[ai] Local moderation model warmed up in ${res.durationMs}ms.`);
+      } else {
+        console.warn(
+          `[ai] Local moderation warm-up skipped (${res.errorCode ?? 'UNKNOWN'}) after ${res.durationMs}ms.`,
+        );
+      }
+    });
+  }
   startDemoSimulator();
 });
 
@@ -119,6 +133,10 @@ function shutdown(signal: string): void {
   isShuttingDown = true;
   console.log(`[server] Received ${signal}. Stopping simulator and closing HTTP server...`);
 
+  if (warmupController) {
+    warmupController.abort();
+    warmupController = null;
+  }
   if (scheduler) {
     scheduler.stop();
     scheduler = null;

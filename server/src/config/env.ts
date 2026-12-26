@@ -31,8 +31,14 @@ const envSchema = z.object({
   CHAT_MAX_LENGTH: z.coerce.number().int().min(50).max(1000).default(300),
   CHAT_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(60).default(5),
   CHAT_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).max(60_000).default(10_000),
-  MODERATION_TIMEOUT_MS: z.coerce.number().int().min(500).max(15_000).default(4_000),
+  MODERATION_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(8_000),
   MODERATION_PROVIDER: z.enum(['unconfigured', 'openai', 'ollama']).default('unconfigured'),
+  AI_PROVIDER: z.enum(['none', 'ollama']).default('none'),
+  OLLAMA_BASE_URL: z.string().trim().url().default('http://127.0.0.1:11434'),
+  OLLAMA_MODEL: z.string().trim().min(1).default('qwen3:1.7b'),
+  AI_MODERATION_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(8_000),
+  AI_MAX_CONCURRENT_REQUESTS: z.coerce.number().int().min(1).max(16).default(2),
+  AI_MAX_QUEUE_SIZE: z.coerce.number().int().min(0).max(64).default(10),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);
@@ -73,6 +79,12 @@ export const env = {
   chatRateLimitWindowMs: parsedEnv.data.CHAT_RATE_LIMIT_WINDOW_MS,
   moderationTimeoutMs: parsedEnv.data.MODERATION_TIMEOUT_MS,
   moderationProvider: parsedEnv.data.MODERATION_PROVIDER,
+  aiProvider: parsedEnv.data.AI_PROVIDER,
+  ollamaBaseUrl: parsedEnv.data.OLLAMA_BASE_URL,
+  ollamaModel: parsedEnv.data.OLLAMA_MODEL,
+  aiModerationTimeoutMs: parsedEnv.data.AI_MODERATION_TIMEOUT_MS,
+  aiMaxConcurrentRequests: parsedEnv.data.AI_MAX_CONCURRENT_REQUESTS,
+  aiMaxQueueSize: parsedEnv.data.AI_MAX_QUEUE_SIZE,
 } as const;
 
 export interface JwtConfig {

@@ -238,6 +238,7 @@ export interface ChatHistoryResponse {
   messages: ChatMessage[];
   nextCursor: string | null;
   hasMore: boolean;
+  moderationEnabled?: boolean;
 }
 
 export interface ChatMessageEvent {

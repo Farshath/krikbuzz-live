@@ -18,7 +18,8 @@
     "auth:setup-env": "tsx src/scripts/setupAuthEnv.ts",
     "auth:create-admin": "tsx src/scripts/createAdmin.ts",
     "test:ws-load": "tsx src/scripts/testWebSocketLoad.ts",
-    "test:ws-replay": "tsx src/scripts/testWebSocketReplay.ts"
+    "test:ws-replay": "tsx src/scripts/testWebSocketReplay.ts",
+    "eval:moderation": "tsx src/scripts/evalModeration.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",

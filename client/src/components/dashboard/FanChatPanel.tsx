@@ -6,6 +6,7 @@ import {
   MessageSquare,
   RefreshCw,
   Send,
+  ShieldCheck,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
@@ -54,9 +55,12 @@ export function FanChatPanel({
 
   const [draft, setDraft] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [sendPhase, setSendPhase] = useState<'idle' | 'checking' | 'sending'>('idle');
+  const [moderationEnabled, setModerationEnabled] = useState(false);
   const [sendFeedback, setSendFeedback] = useState<{
-    tone: 'error' | 'warning';
+    tone: 'success' | 'error' | 'warning';
     text: string;
+    retryable?: boolean;
   } | null>(null);
   const [rateLimitSeconds, setRateLimitSeconds] = useState(0);
   const [unseenCount, setUnseenCount] = useState(0);
@@ -99,6 +103,7 @@ export function FanChatPanel({
       setMessages(data.messages);
       setNextCursor(data.nextCursor);
       setHasMore(data.hasMore);
+      setModerationEnabled(Boolean(data.moderationEnabled));
       requestAnimationFrame(() => scrollToBottom('auto'));
     } catch (error) {
       setLoadError(extractApiErrorMessage(error, 'Could not load chat messages right now.'));
@@ -204,12 +209,17 @@ export function FanChatPanel({
     }
 
     setIsSending(true);
+    setSendPhase(moderationEnabled ? 'checking' : 'sending');
     setSendFeedback(null);
 
     try {
       const { message } = await postChatMessage(matchId, trimmed);
       setDraft('');
       mergeMessages([message], false);
+      setSendFeedback({
+        tone: 'success',
+        text: 'Message sent.',
+      });
       requestAnimationFrame(() => scrollToBottom('smooth'));
     } catch (error) {
       if (axios.isAxiosError(error)) {
@@ -235,7 +245,10 @@ export function FanChatPanel({
         if (status === 422) {
           setSendFeedback({
             tone: 'error',
-            text: extractApiErrorMessage(error, 'Message blocked by content moderation.'),
+            text: extractApiErrorMessage(
+              error,
+              'Your message could not be posted because it violates community guidelines.',
+            ),
           });
           return;
         }
@@ -244,8 +257,9 @@ export function FanChatPanel({
             tone: 'warning',
             text: extractApiErrorMessage(
               error,
-              'AI content moderation is temporarily unavailable (pending Phase 8B).',
+              'AI moderation is temporarily unavailable. Please try again.',
             ),
+            retryable: true,
           });
           return;
         }
@@ -253,9 +267,11 @@ export function FanChatPanel({
       setSendFeedback({
         tone: 'error',
         text: extractApiErrorMessage(error, 'Could not send message right now.'),
+        retryable: true,
       });
     } finally {
       setIsSending(false);
+      setSendPhase('idle');
     }
   }
 
@@ -278,6 +294,15 @@ export function FanChatPanel({
         <div className="flex items-center gap-2">
           <MessageSquare className="h-4 w-4 text-emerald-400" aria-hidden="true" />
           <h2 className="text-sm font-semibold text-white">Fan Chat</h2>
+          {moderationEnabled ? (
+            <span
+              className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300"
+              title="Messages are checked by server-side AI moderation"
+            >
+              <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+              AI moderated
+            </span>
+          ) : null}
         </div>
         <span
           className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${
@@ -344,7 +369,9 @@ export function FanChatPanel({
                 <MessageSquare className="h-7 w-7 text-slate-500" aria-hidden="true" />
                 <p className="mt-2 text-xs font-medium text-slate-300">No messages yet</p>
                 <p className="mt-0.5 text-[11px] text-slate-500">
-                  Be the first fan to share your reaction once live moderation is enabled.
+                  {moderationEnabled
+                    ? 'Be the first fan to share your reaction!'
+                    : 'Be the first fan to share your reaction once live moderation is enabled.'}
                 </p>
               </div>
             ) : (
@@ -438,13 +465,26 @@ export function FanChatPanel({
               <div
                 role={sendFeedback.tone === 'error' ? 'alert' : 'status'}
                 aria-live="polite"
-                className={`rounded-lg border px-2.5 py-1.5 text-[11px] ${
-                  sendFeedback.tone === 'error'
-                    ? 'border-rose-500/35 bg-rose-500/12 text-rose-200'
-                    : 'border-amber-500/35 bg-amber-500/12 text-amber-200'
+                className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                  sendFeedback.tone === 'success'
+                    ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-200'
+                    : sendFeedback.tone === 'error'
+                      ? 'border-rose-500/35 bg-rose-500/12 text-rose-200'
+                      : 'border-amber-500/35 bg-amber-500/12 text-amber-200'
                 }`}
               >
-                {sendFeedback.text}
+                <span>{sendFeedback.text}</span>
+                {sendFeedback.retryable && draft.trim().length > 0 && rateLimitSeconds === 0 ? (
+                  <button
+                    type="button"
+                    disabled={isSending}
+                    onClick={() => void handleSend()}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded border border-current/30 px-2 py-0.5 font-medium hover:bg-white/10 disabled:opacity-50"
+                  >
+                    <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                    Retry
+                  </button>
+                ) : null}
               </div>
             ) : null}
 
@@ -485,9 +525,15 @@ export function FanChatPanel({
 
             <div className="flex items-center justify-between text-[11px] text-slate-500">
               <span>
-                {rateLimitSeconds > 0
-                  ? `Slow down — retry in ${rateLimitSeconds}s`
-                  : '5 messages / 10s · AI moderation pending Phase 8B'}
+                {isSending
+                  ? sendPhase === 'checking'
+                    ? 'Checking message...'
+                    : 'Sending...'
+                  : rateLimitSeconds > 0
+                    ? `Slow down — retry in ${rateLimitSeconds}s`
+                    : moderationEnabled
+                      ? '5 messages / 10s · AI moderation active'
+                      : '5 messages / 10s · AI moderation unavailable'}
               </span>
               <span className={remainingChars < 0 ? 'font-semibold text-rose-400 tabular-nums' : 'tabular-nums'}>
                 {draft.length}/{MAX_MESSAGE_LENGTH}

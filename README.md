@@ -333,9 +333,34 @@ npm.cmd run auth:create-admin
 | `GET` | `/api/matches/:id/predictions/me` | Bearer JWT | `200` | Next open over, saved prediction, official M4 rank/points, and history |
 | `GET` | `/api/matches/:id/participation/me` | Bearer JWT | `200` | Authenticated fan optional achievement rank, activities, and history |
 | `POST` | `/api/matches/:id/participation` | Bearer JWT | `201` | Records free check-in / innings engagement (`409` on duplicate) |
-| `GET` | `/api/matches/:id/chat?before=<id>&limit=30` | Public | `200` | Cursor-paginated approved fan chat messages (no private user info) |
-| `POST` | `/api/matches/:id/chat` | Bearer JWT (5/10s) | `201` | Moderates, persists, and broadcasts chat message (`422` blocked, `429` rate limit, `503` moderation unavailable) |
+| `GET` | `/api/matches/:id/chat?before=<id>&limit=30` | Public | `200` | Cursor-paginated approved fan chat messages + safe `moderationEnabled` boolean |
+| `POST` | `/api/matches/:id/chat` | Bearer JWT (5/10s) | `201` | Moderates via server-side AI (`Ollama` + `qwen3:1.7b`), persists, and broadcasts chat message (`422` blocked, `429` rate limit, `503` AI unavailable) |
 | `POST` | `/api/matches/:id/simulate` | Bearer JWT (`admin`) | `201` | Single committed `ball` event DTO |
+
+### Local AI Moderation Setup (Phase 8B — Ollama + Qwen3)
+
+Krikbuzz Live integrates **genuine local AI moderation** for fan chat using **Ollama** and **`qwen3:1.7b`** (never exposed directly to browsers or the public internet):
+
+1. Install [Ollama](https://ollama.com) locally and pull the model:
+   ```bash
+   ollama pull qwen3:1.7b
+   ```
+2. Configure `server/.env` (see `server/.env.example`):
+   ```env
+   AI_PROVIDER=ollama
+   OLLAMA_BASE_URL=http://127.0.0.1:11434
+   OLLAMA_MODEL=qwen3:1.7b
+   AI_MODERATION_TIMEOUT_MS=8000
+   AI_MAX_CONCURRENT_REQUESTS=2
+   AI_MAX_QUEUE_SIZE=10
+   ```
+3. Restart the backend server. `GET /api/matches/demo/chat` will report `"moderationEnabled": true` (without exposing the Ollama URL or model name).
+4. Optional read-only evaluation (writes **nothing** to PostgreSQL):
+   ```bash
+   npm.cmd run eval:moderation --workspace=server
+   ```
+
+> **Deployment note:** Local Ollama requires the host machine running Ollama to remain online. For public cloud deployments (Render/Fly/Railway), configure a hosted or separately hosted private AI inference endpoint instead of `127.0.0.1`. Do **not** expose Ollama port `11434` directly to the public internet. If the AI provider is unconfigured, overloaded, returns malformed JSON, or times out, chat **fails closed with HTTP `503`** so unmoderated messages are never published.
 
 Send Bearer tokens on protected endpoints using:
 

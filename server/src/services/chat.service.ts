@@ -16,6 +16,8 @@ export interface ChatHistoryResponseDTO {
   messages: PublicChatMessageEvent[];
   nextCursor: string | null;
   hasMore: boolean;
+  /** Safe boolean indicating whether genuine AI moderation is configured (never exposes URL/model). */
+  moderationEnabled: boolean;
 }
 
 export interface ChatRepository {
@@ -211,6 +213,7 @@ export function createChatService(
         messages: page.messages,
         nextCursor: page.nextCursor,
         hasMore: page.hasMore,
+        moderationEnabled: moderationProvider.name !== 'unconfigured',
       };
     },
   };
