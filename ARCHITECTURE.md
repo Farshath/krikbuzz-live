@@ -436,6 +436,10 @@ flowchart LR
     - Scoring (`+10` exact, `+3` adjacent, `0` opposite; total runs including extras) executes **strictly post-commit** via a single shared `matchEventPublisher` listener in `server.ts` on over completion or `innings_end`, plus `recoverPendingPredictions('demo')` on startup. Conditional `updateMany({ where: { id, status: 'PENDING' } })` guarantees idempotency.
     - Official M4 points (`prediction_point_ledger`) remain strictly separate from optional Phase 7A achievement points (`fan_point_ledger`). `GET /api/matches/:id/leaderboard` defaults to `category=predictions` and emits `{ type: "leaderboard_update", category: "predictions", version, ... }`.
     - Incomplete final overs (all-out / target reached mid-over) are scored on actual runs conceded; unplayed future overs are marked `VOID` (`0` pts).
-  - **M5 — Fan chat and moderation:** Pending.
+  - **M5 — Fan chat and moderation (Partial — Phase 8A infrastructure):**
+    - Reuses existing `ChatMessage` (`chat_messages`) table with `ON DELETE RESTRICT`, non-empty `CHECK` constraint, and `INDEX(matchId, createdAt)` — zero schema migration required.
+    - `RollingChatRateLimiter` performs synchronous in-memory check-and-reserve (`5` msgs / `10s` per user, `HTTP 429` + `Retry-After`) before any async moderation/DB work so concurrent requests and multi-tab bursts cannot bypass limits.
+    - `ModerationProvider` interface returns structured `allowed | blocked (422) | unavailable (503)` with bounded `AbortController` timeout (`MODERATION_TIMEOUT_MS=4000`) and prompt-injection `<message>` isolation (`buildModerationPrompt`). Default `UnconfiguredModerationProvider` returns `unavailable` (`503`) so unmoderated messages are **never** published; genuine AI moderation integration is pending **Phase 8B**.
+    - Approved messages persist first and then publish `{ type: "chat_message", matchId, message }` once to the match room without touching `type: "ball"` or `seq`.
   - **M6 — AI commentary and grounded Q&A:** Pending.
   - **M7 — Product quality:** Ongoing.

@@ -28,6 +28,11 @@ const envSchema = z.object({
   SIMULATOR_INTERVAL_MS: z.coerce.number().int().min(100).max(60_000).default(2000),
   COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(7),
+  CHAT_MAX_LENGTH: z.coerce.number().int().min(50).max(1000).default(300),
+  CHAT_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(60).default(5),
+  CHAT_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).max(60_000).default(10_000),
+  MODERATION_TIMEOUT_MS: z.coerce.number().int().min(500).max(15_000).default(4_000),
+  MODERATION_PROVIDER: z.enum(['unconfigured', 'openai', 'ollama']).default('unconfigured'),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);
@@ -63,6 +68,11 @@ export const env = {
   simulatorIntervalMs: parsedEnv.data.SIMULATOR_INTERVAL_MS,
   cookieSameSite: parsedEnv.data.COOKIE_SAME_SITE,
   refreshTokenTtlDays: parsedEnv.data.REFRESH_TOKEN_TTL_DAYS,
+  chatMaxLength: parsedEnv.data.CHAT_MAX_LENGTH,
+  chatRateLimitMax: parsedEnv.data.CHAT_RATE_LIMIT_MAX,
+  chatRateLimitWindowMs: parsedEnv.data.CHAT_RATE_LIMIT_WINDOW_MS,
+  moderationTimeoutMs: parsedEnv.data.MODERATION_TIMEOUT_MS,
+  moderationProvider: parsedEnv.data.MODERATION_PROVIDER,
 } as const;
 
 export interface JwtConfig {

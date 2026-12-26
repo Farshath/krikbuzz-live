@@ -1,11 +1,14 @@
 import { Router } from 'express';
+import { createChatController } from '../controllers/chat.controller';
 import { createLeaderboardController } from '../controllers/leaderboard.controller';
 import { createMatchController, type MatchControllerDeps } from '../controllers/match.controller';
 import { createPredictionController } from '../controllers/prediction.controller';
 import { createSimulatorController } from '../controllers/simulator.controller';
 import { createRequireAuth } from '../middleware/auth.middleware';
+import { RollingChatRateLimiter } from '../middleware/chatRateLimit.middleware';
 import { requireRole } from '../middleware/role.middleware';
 import { createAuthService, type AuthService } from '../services/auth.service';
+import { createChatService, type ChatService } from '../services/chat.service';
 import { createLeaderboardService, type LeaderboardService } from '../services/leaderboard.service';
 import { createPredictionService, type PredictionService } from '../services/prediction.service';
 import { createSimulatorService, type SimulatorService } from '../services/simulator.service';
@@ -14,6 +17,8 @@ export interface MatchRouterOptions extends MatchControllerDeps {
   simulatorService?: SimulatorService;
   leaderboardService?: LeaderboardService;
   predictionService?: PredictionService;
+  chatService?: ChatService;
+  chatRateLimiter?: RollingChatRateLimiter;
   authService?: AuthService;
 }
 
@@ -25,6 +30,10 @@ export function createMatchRouter(options: MatchRouterOptions = {}): Router {
   );
   const predictionController = createPredictionController(
     options.predictionService ?? createPredictionService(),
+  );
+  const chatController = createChatController(
+    options.chatService ?? createChatService(),
+    options.chatRateLimiter ?? new RollingChatRateLimiter(),
   );
   const simulatorController = createSimulatorController(
     options.simulatorService ?? createSimulatorService(),
@@ -58,6 +67,14 @@ export function createMatchRouter(options: MatchRouterOptions = {}): Router {
     '/:id/predictions',
     requireAuth,
     (req, res, next) => void predictionController.submitPrediction(req, res, next),
+  );
+
+  // Official M5 real-time fan chat endpoints (moderation + 5 msgs / 10s rate limit).
+  router.get('/:id/chat', (req, res, next) => void chatController.getHistory(req, res, next));
+  router.post(
+    '/:id/chat',
+    requireAuth,
+    (req, res, next) => void chatController.postMessage(req, res, next),
   );
 
   // Authenticated optional Phase 7A free fan achievement participation endpoints.

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { buildMatchWebSocketUrl, fetchScoreboard } from '../services/match.service';
 import type {
   BallEvent,
+  ChatMessageEvent,
   LeaderboardUpdateEvent,
   MatchSocketStatus,
   ScoreboardSnapshot,
@@ -26,6 +27,7 @@ export interface MatchSocketState {
   errorMessage: string | null;
   isLoading: boolean;
   latestLeaderboard: LeaderboardUpdateEvent | null;
+  latestChatMessage: ChatMessageEvent | null;
   disconnectManually: () => void;
   reconnectManually: () => void;
   simulateDrop: () => void;
@@ -201,6 +203,7 @@ export function useMatchSocket(matchId: string): MatchSocketState {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [latestLeaderboard, setLatestLeaderboard] = useState<LeaderboardUpdateEvent | null>(null);
+  const [latestChatMessage, setLatestChatMessage] = useState<ChatMessageEvent | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const socketRef = useRef<WebSocket | null>(null);
@@ -282,10 +285,16 @@ export function useMatchSocket(matchId: string): MatchSocketState {
         let parsed:
           | BallEvent
           | LeaderboardUpdateEvent
+          | ChatMessageEvent
           | { type?: string; error?: string; latestSeq?: number; replayedCount?: number };
         try {
           parsed = JSON.parse(String(event.data)) as BallEvent;
         } catch {
+          return;
+        }
+
+        if (parsed.type === 'chat_message') {
+          setLatestChatMessage(parsed as ChatMessageEvent);
           return;
         }
 
@@ -490,6 +499,7 @@ export function useMatchSocket(matchId: string): MatchSocketState {
     errorMessage,
     isLoading,
     latestLeaderboard,
+    latestChatMessage,
     disconnectManually,
     reconnectManually,
     simulateDrop,

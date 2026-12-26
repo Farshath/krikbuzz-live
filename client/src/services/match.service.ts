@@ -1,4 +1,6 @@
 import type {
+  ChatHistoryResponse,
+  ChatMessage,
   FullScorecard,
   LeaderboardCategory,
   LeaderboardResponse,
@@ -51,6 +53,28 @@ export async function submitPrediction(
   const response = await apiClient.post<{ prediction: PredictionItem }>(
     `/matches/${encodeURIComponent(matchId)}/predictions`,
     payload,
+  );
+  return response.data;
+}
+
+export async function fetchChatHistory(
+  matchId: string,
+  options?: { before?: string; limit?: number },
+): Promise<ChatHistoryResponse> {
+  const response = await apiClient.get<ChatHistoryResponse>(
+    `/matches/${encodeURIComponent(matchId)}/chat`,
+    { params: { ...(options?.before ? { before: options.before } : {}), ...(options?.limit ? { limit: options.limit } : {}) } },
+  );
+  return response.data;
+}
+
+export async function postChatMessage(
+  matchId: string,
+  text: string,
+): Promise<{ message: ChatMessage }> {
+  const response = await apiClient.post<{ message: ChatMessage }>(
+    `/matches/${encodeURIComponent(matchId)}/chat`,
+    { text },
   );
   return response.data;
 }

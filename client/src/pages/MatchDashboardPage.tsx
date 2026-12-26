@@ -5,6 +5,7 @@ import { BattingCard } from '../components/dashboard/BattingCard';
 import { BowlingCard } from '../components/dashboard/BowlingCard';
 import { CurrentOver } from '../components/dashboard/CurrentOver';
 import { DeliveryFeed } from '../components/dashboard/DeliveryFeed';
+import { FanChatPanel } from '../components/dashboard/FanChatPanel';
 import { LeaderboardTab } from '../components/dashboard/LeaderboardTab';
 import { LiveScoreboard } from '../components/dashboard/LiveScoreboard';
 import { MatchInfo } from '../components/dashboard/MatchInfo';
@@ -33,6 +34,7 @@ export function MatchDashboardPage() {
     scoreBumpKey,
     latestBallSeq,
     latestLeaderboard,
+    latestChatMessage,
   } = useMatchDashboard(matchId);
 
   if (isLoading) {
@@ -123,6 +125,11 @@ export function MatchDashboardPage() {
           <div className="space-y-4 lg:col-span-5">
             <BattingCard title="At the Crease" batters={activeBatters} />
             <BowlingCard title="Current Bowler" bowlers={currentBowlerList} />
+            <FanChatPanel
+              matchId={matchId}
+              liveChatMessage={latestChatMessage}
+              isLiveConnected={connectionStatus === 'LIVE'}
+            />
           </div>
 
           <div className="lg:col-span-7">

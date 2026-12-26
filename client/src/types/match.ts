@@ -224,6 +224,28 @@ export interface MyPredictionsResponse {
   history: PredictionItem[];
 }
 
+export interface ChatMessage {
+  id: string;
+  matchId: string;
+  userId: string;
+  displayName: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface ChatHistoryResponse {
+  matchId: string;
+  messages: ChatMessage[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
+export interface ChatMessageEvent {
+  type: 'chat_message';
+  matchId: string;
+  message: ChatMessage;
+}
+
 export interface LeaderboardUpdateEvent extends LeaderboardResponse {
   type: 'leaderboard_update';
 }

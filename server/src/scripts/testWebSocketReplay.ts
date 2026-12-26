@@ -26,6 +26,25 @@ function connectClient(since: number): {
   let last = since;
   let targetCount = Infinity;
   let onTarget: ((seqs: number[]) => void) | null = null;
+  let onFailure: ((err: Error) => void) | null = null;
+  let activeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearActiveWait = () => {
+    if (activeTimer !== null) {
+      clearTimeout(activeTimer);
+      activeTimer = null;
+    }
+    onTarget = null;
+    onFailure = null;
+  };
+
+  ws.on('error', (err) => {
+    const fail = onFailure;
+    clearActiveWait();
+    if (fail) {
+      fail(new Error(`WebSocket error: ${err.message}`));
+    }
+  });
 
   ws.on('message', (raw) => {
     let parsed: BallPayload | { type?: string };
@@ -50,7 +69,7 @@ function connectClient(since: number): {
 
     if (received.length >= targetCount && onTarget) {
       const cb = onTarget;
-      onTarget = null;
+      clearActiveWait();
       cb([...received]);
     }
   });
@@ -63,13 +82,15 @@ function connectClient(since: number): {
       }
       targetCount = count;
       return new Promise<number[]>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          onTarget = null;
+        activeTimer = setTimeout(() => {
+          clearActiveWait();
           reject(new Error(`Timed out waiting for ${count} deliveries (got ${received.length})`));
         }, timeoutMs);
         onTarget = (seqs) => {
-          clearTimeout(timer);
           resolve(seqs);
+        };
+        onFailure = (err) => {
+          reject(err);
         };
       });
     },
@@ -77,8 +98,11 @@ function connectClient(since: number): {
     getDuplicates: () => duplicates,
     getOutOfOrder: () => outOfOrder,
     close: () => {
-      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+      clearActiveWait();
+      if (ws.readyState === WebSocket.OPEN) {
         ws.close(1000, 'Replay test complete');
+      } else if (ws.readyState === WebSocket.CONNECTING) {
+        ws.terminate();
       }
     },
   };
@@ -101,70 +125,80 @@ async function fetchRestBalls(since: number): Promise<number[]> {
 }
 
 async function runReplayTest(): Promise<void> {
-  const startSeq = await fetchLatestSeq();
-  console.log(`[ws-replay] Initial scoreboard lastSequence: ${startSeq}`);
+  let client1: ReturnType<typeof connectClient> | null = null;
+  let client2: ReturnType<typeof connectClient> | null = null;
 
-  // 1. Connect and receive 3 live deliveries.
-  const client1 = connectClient(startSeq);
-  const initialBalls = await client1.waitForBallCount(3, 30_000);
-  const lastProcessedSeq = initialBalls[initialBalls.length - 1];
-  client1.close();
-  console.log(`[ws-replay] Phase 1 received: [${initialBalls.join(', ')}]. Disconnected at seq=${lastProcessedSeq}.`);
+  try {
+    const startSeq = await fetchLatestSeq();
+    console.log(`[ws-replay] Initial scoreboard lastSequence: ${startSeq}`);
 
-  // 2. Wait until at least 5 new deliveries commit while disconnected.
-  const waitStart = Date.now();
-  let currentSeq = lastProcessedSeq;
-  while (Date.now() - waitStart < 45_000) {
-    currentSeq = await fetchLatestSeq();
-    if (currentSeq >= lastProcessedSeq + 5) {
-      break;
+    // 1. Connect and receive 3 live deliveries.
+    client1 = connectClient(startSeq);
+    const initialBalls = await client1.waitForBallCount(3, 30_000);
+    const lastProcessedSeq = initialBalls[initialBalls.length - 1];
+    client1.close();
+    client1 = null;
+    console.log(`[ws-replay] Phase 1 received: [${initialBalls.join(', ')}]. Disconnected at seq=${lastProcessedSeq}.`);
+
+    // 2. Wait until at least 5 new deliveries commit while disconnected.
+    const waitStart = Date.now();
+    let currentSeq = lastProcessedSeq;
+    while (Date.now() - waitStart < 45_000) {
+      currentSeq = await fetchLatestSeq();
+      if (currentSeq >= lastProcessedSeq + 5) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000));
     }
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  }
 
-  if (currentSeq < lastProcessedSeq + 5) {
-    throw new Error(
-      `Only ${currentSeq - lastProcessedSeq} balls committed while disconnected (expected >= 5).`,
+    if (currentSeq < lastProcessedSeq + 5) {
+      throw new Error(
+        `Only ${currentSeq - lastProcessedSeq} balls committed while disconnected (expected >= 5).`,
+      );
+    }
+    const missedExpected = currentSeq - lastProcessedSeq;
+    console.log(`[ws-replay] While disconnected, committed up to seq=${currentSeq} (${missedExpected} missed).`);
+
+    // 3. Reconnect with saved lastProcessedSeq, receive all missed + 2 live deliveries.
+    client2 = connectClient(lastProcessedSeq);
+    const targetCount = missedExpected + 2;
+    const recoveredPlusLive = await client2.waitForBallCount(targetCount, 30_000);
+    const duplicates = client2.getDuplicates();
+    const outOfOrder = client2.getOutOfOrder();
+    client2.close();
+    client2 = null;
+
+    // 4. Compare recovered prefix against REST history endpoint.
+    const restSeqs = await fetchRestBalls(lastProcessedSeq);
+    const restPrefix = restSeqs.slice(0, missedExpected);
+    const wsPrefix = recoveredPlusLive.slice(0, missedExpected);
+
+    const exactMatch =
+      wsPrefix.length === restPrefix.length &&
+      wsPrefix.every((seq, idx) => seq === restPrefix[idx]);
+    const strictlyAscending = recoveredPlusLive.every(
+      (seq, idx) => idx === 0 || seq === recoveredPlusLive[idx - 1] + 1,
     );
-  }
-  const missedExpected = currentSeq - lastProcessedSeq;
-  console.log(`[ws-replay] While disconnected, committed up to seq=${currentSeq} (${missedExpected} missed).`);
 
-  // 3. Reconnect with saved lastProcessedSeq, receive all missed + 2 live deliveries.
-  const client2 = connectClient(lastProcessedSeq);
-  const targetCount = missedExpected + 2;
-  const recoveredPlusLive = await client2.waitForBallCount(targetCount, 30_000);
-  client2.close();
+    console.log('\n=== WEBSOCKET RECONNECTION & REPLAY REPORT ===');
+    console.log(`Disconnected at seq:     ${lastProcessedSeq}`);
+    console.log(`Missed count:            ${missedExpected}`);
+    console.log(`WS recovered + live:     [${recoveredPlusLive.join(', ')}]`);
+    console.log(`REST prefix comparison:  [${restPrefix.join(', ')}]`);
+    console.log(`Matches REST history:    ${exactMatch}`);
+    console.log(`Strictly ascending:      ${strictlyAscending}`);
+    console.log(`Duplicates:              ${duplicates}`);
+    console.log(`Out-of-order:            ${outOfOrder}`);
+    console.log(`Live continued:          ${recoveredPlusLive.length >= missedExpected + 2}`);
 
-  // 4. Compare recovered prefix against REST history endpoint.
-  const restSeqs = await fetchRestBalls(lastProcessedSeq);
-  const restPrefix = restSeqs.slice(0, missedExpected);
-  const wsPrefix = recoveredPlusLive.slice(0, missedExpected);
-
-  const exactMatch =
-    wsPrefix.length === restPrefix.length &&
-    wsPrefix.every((seq, idx) => seq === restPrefix[idx]);
-  const strictlyAscending = recoveredPlusLive.every(
-    (seq, idx) => idx === 0 || seq === recoveredPlusLive[idx - 1] + 1,
-  );
-  const duplicates = client2.getDuplicates();
-  const outOfOrder = client2.getOutOfOrder();
-
-  console.log('\n=== WEBSOCKET RECONNECTION & REPLAY REPORT ===');
-  console.log(`Disconnected at seq:     ${lastProcessedSeq}`);
-  console.log(`Missed count:            ${missedExpected}`);
-  console.log(`WS recovered + live:     [${recoveredPlusLive.join(', ')}]`);
-  console.log(`REST prefix comparison:  [${restPrefix.join(', ')}]`);
-  console.log(`Matches REST history:    ${exactMatch}`);
-  console.log(`Strictly ascending:      ${strictlyAscending}`);
-  console.log(`Duplicates:              ${duplicates}`);
-  console.log(`Out-of-order:            ${outOfOrder}`);
-  console.log(`Live continued:          ${recoveredPlusLive.length >= missedExpected + 2}`);
-
-  const passed = exactMatch && strictlyAscending && duplicates === 0 && outOfOrder === 0;
-  console.log(`Result:                  ${passed ? 'PASSED' : 'FAILED'}`);
-  if (!passed) {
-    process.exitCode = 1;
+    const passed = exactMatch && strictlyAscending && duplicates === 0 && outOfOrder === 0;
+    console.log(`Result:                  ${passed ? 'PASSED' : 'FAILED'}`);
+    if (!passed) {
+      process.exitCode = 1;
+    }
+  } finally {
+    client1?.close();
+    client2?.close();
   }
 }
 

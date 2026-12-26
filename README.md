@@ -8,7 +8,20 @@ Built for **AccioJob India AI Open Round 2**. The project is developed increment
 
 ## Current Development Status
 
-**Day 4 — Phase 7B: Official M4 Over Predictions & Live Leaderboard** (implemented & validating)
+**Day 4 — Phase 8A: Real-Time Fan Chat & Moderation Infrastructure** (implemented & validating; real AI moderation provider pending Phase 8B)
+
+### Implemented in Phase 8A (M5 Infrastructure)
+- **Reuses existing `ChatMessage` model (`chat_messages`)** — zero schema migration required.
+- **Required chat API & history:**
+  - `POST /api/matches/:id/chat` (`requireAuth`, strict Zod `.strict()` rejecting empty/whitespace, `>300` chars configurable via `CHAT_MAX_LENGTH`, and unexpected properties).
+  - `GET /api/matches/:id/chat?before=<id>&limit=30` (public cursor-based pagination, max `100`, chronological order, selects only `{ id, name }` — zero email/hash/role/tokens).
+- **Atomic rolling rate limit (`5` messages / `10s` per user):** synchronous reservation prevents concurrent/multi-tab bypass; returns **`HTTP 429`** with `Retry-After` header. Quota is kept on `422` (blocked abuse) and released on `404`/`503` (provider outage).
+- **AI moderation interface (`server/src/services/moderation.service.ts`):** supports `allowed`, `blocked` (**`HTTP 422`**), and `unavailable` (**`HTTP 503`**) with bounded `AbortController` timeout (`MODERATION_TIMEOUT_MS=4000`) and prompt-injection `<message>` boundary helper. Default `UnconfiguredModerationProvider` honestly returns `unavailable` (`503`) so unmoderated messages are **never** published and no keyword filter masquerades as AI moderation.
+- **Real-time `chat_message` WebSocket event:** broadcast strictly post-commit to the match room without touching `type: "ball"`, `seq`, or the ball ring buffer.
+- **Responsive `FanChatPanel` inside `Live` tab:** live badge, avatar initials, display name, timestamp, current-user highlighting, emoji/plain-text XSS-safe rendering, `0/300` counter, `Enter`/`Shift+Enter`, rate-limit countdown, `422`/`503` feedback, loading/empty/retry states, `Load earlier messages`, smart auto-scroll + unseen count, bounded `150` messages, reconnect recovery, and guest prompt.
+- **Official M5 status:** **Partial** (infrastructure complete; **genuine AI moderation provider pending Phase 8B**).
+
+### Completed in Phase 7B (Official M4)
 
 ### Implemented in Phase 7B (Official M4)
 - **Additive PostgreSQL schema (`20261226210000_add_predictions`):** `Prediction` (`predictions`) and immutable 1:1 `PredictionPointLedger` (`prediction_point_ledger`) with `PredictionBucket` (`0-5`, `6-10`, `11+`), `PredictionStatus` (`PENDING`, `SCORED`, `VOID`), non-negative `CHECK` constraints, `ON DELETE RESTRICT`, and unique `(userId, matchCycleId, innings, over)`.
@@ -320,6 +333,8 @@ npm.cmd run auth:create-admin
 | `GET` | `/api/matches/:id/predictions/me` | Bearer JWT | `200` | Next open over, saved prediction, official M4 rank/points, and history |
 | `GET` | `/api/matches/:id/participation/me` | Bearer JWT | `200` | Authenticated fan optional achievement rank, activities, and history |
 | `POST` | `/api/matches/:id/participation` | Bearer JWT | `201` | Records free check-in / innings engagement (`409` on duplicate) |
+| `GET` | `/api/matches/:id/chat?before=<id>&limit=30` | Public | `200` | Cursor-paginated approved fan chat messages (no private user info) |
+| `POST` | `/api/matches/:id/chat` | Bearer JWT (5/10s) | `201` | Moderates, persists, and broadcasts chat message (`422` blocked, `429` rate limit, `503` moderation unavailable) |
 | `POST` | `/api/matches/:id/simulate` | Bearer JWT (`admin`) | `201` | Single committed `ball` event DTO |
 
 Send Bearer tokens on protected endpoints using:

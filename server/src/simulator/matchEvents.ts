@@ -50,12 +50,28 @@ export interface LeaderboardUpdateEvent {
   entries: LeaderboardEntryEvent[];
 }
 
+export interface PublicChatMessageEvent {
+  id: string;
+  matchId: string;
+  userId: string;
+  displayName: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface ChatMessageEvent {
+  type: 'chat_message';
+  matchId: string;
+  message: PublicChatMessageEvent;
+}
+
 export type MatchDomainEvent =
   | BallEventDTO
   | MatchStartEvent
   | InningsEndEvent
   | MatchEndEvent
-  | LeaderboardUpdateEvent;
+  | LeaderboardUpdateEvent
+  | ChatMessageEvent;
 
 export type MatchEventListener = (event: MatchDomainEvent) => void;
 

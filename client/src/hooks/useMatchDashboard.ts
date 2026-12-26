@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchFullScorecard } from '../services/match.service';
 import type {
   BallEvent,
+  ChatMessageEvent,
   ConnectionUiStatus,
   FullScorecard,
   LeaderboardUpdateEvent,
@@ -29,6 +30,7 @@ export interface MatchDashboardState {
   scoreBumpKey: number;
   latestBallSeq: number | null;
   latestLeaderboard: LeaderboardUpdateEvent | null;
+  latestChatMessage: ChatMessageEvent | null;
 }
 
 /**
@@ -283,5 +285,6 @@ export function useMatchDashboard(matchId: string): MatchDashboardState {
     scoreBumpKey,
     latestBallSeq,
     latestLeaderboard: socket.latestLeaderboard,
+    latestChatMessage: socket.latestChatMessage,
   };
 }
