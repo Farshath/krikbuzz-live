@@ -24,6 +24,7 @@ export const participationSchema = z
   });
 
 export const leaderboardQuerySchema = z.object({
+  category: z.enum(['predictions', 'achievements']).default('predictions'),
   scope: z.enum(['current', 'all']).default('current'),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });

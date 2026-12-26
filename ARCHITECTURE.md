@@ -430,7 +430,12 @@ flowchart LR
 - **Real-time event separation:** After committing `FanParticipation` + `FanPointLedger` in `prisma.$transaction`, `leaderboard.service.ts` computes the leaderboard **once** and publishes `{ type: "leaderboard_update", version, ... }` onto `MatchEventPublisher`. `websocketServer.ts` broadcasts it once to live room subscribers without touching `type: "ball"`, `knownLatestSeq`, or the ball ring buffer. Clients ignore updates with `version <= lastVersion`.
 - **Known limitations & milestone coverage:**
   - **Restart-safe version:** Leaderboard `version` uses a monotonic epoch-millisecond timestamp (`Math.max(Date.now(), prev + 1)`) so browsers connected before a server restart continue accepting post-restart updates without resetting below cached versions. Clients also re-fetch `/leaderboard` once upon WebSocket reconnection to recover updates missed while offline and guard REST responses against overwriting newer WS events.
-  - **M4 — Predictions and leaderboard (Partial):** Live leaderboard infrastructure is implemented; existing match check-in and innings engagement activities are additional free features and do **not** establish complete M4 compliance (predictions are pending).
+  - **M4 — Predictions and leaderboard (Implemented in Phase 7B):**
+    - `Prediction` (`predictions`) + immutable 1:1 `PredictionPointLedger` (`prediction_point_ledger`) added via `20261226210000_add_predictions` (`UNIQUE(userId, matchCycleId, innings, over)`, non-negative `CHECK` constraints, `ON DELETE RESTRICT`).
+    - 1-indexed API `over` maps to 0-indexed `balls.overNumber = over - 1`. Locking checks `innings < currentInnings`, `completedOvers >= over`, or any committed ball (including wides/no-balls) in `balls.overNumber = over - 1`.
+    - Scoring (`+10` exact, `+3` adjacent, `0` opposite; total runs including extras) executes **strictly post-commit** via a single shared `matchEventPublisher` listener in `server.ts` on over completion or `innings_end`, plus `recoverPendingPredictions('demo')` on startup. Conditional `updateMany({ where: { id, status: 'PENDING' } })` guarantees idempotency.
+    - Official M4 points (`prediction_point_ledger`) remain strictly separate from optional Phase 7A achievement points (`fan_point_ledger`). `GET /api/matches/:id/leaderboard` defaults to `category=predictions` and emits `{ type: "leaderboard_update", category: "predictions", version, ... }`.
+    - Incomplete final overs (all-out / target reached mid-over) are scored on actual runs conceded; unplayed future overs are marked `VOID` (`0` pts).
   - **M5 — Fan chat and moderation:** Pending.
   - **M6 — AI commentary and grounded Q&A:** Pending.
   - **M7 — Product quality:** Ongoing.

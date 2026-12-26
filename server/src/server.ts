@@ -2,7 +2,9 @@ import http from 'node:http';
 import { createApp } from './app';
 import { disconnectDatabase } from './config/database';
 import { env } from './config/env';
+import { createPredictionService } from './services/prediction.service';
 import { createSimulatorService } from './services/simulator.service';
+import { matchEventPublisher } from './simulator/matchEvents';
 import { SimulatorScheduler } from './simulator/simulatorScheduler';
 import { attachWebSocketServer } from './websocket/websocketServer';
 
@@ -10,6 +12,7 @@ const DEMO_MATCH_ID = 'demo';
 
 interface ServerGlobals {
   __krikbuzzDemoScheduler?: SimulatorScheduler;
+  __krikbuzzPredictionUnsub?: () => void;
 }
 const globalForScheduler = globalThis as unknown as ServerGlobals;
 
@@ -18,6 +21,35 @@ const app = createApp();
 // Using Node's HTTP server allows attaching native WebSocket (ws) support on the same port.
 const server = http.createServer(app);
 const wsHub = attachWebSocketServer(server);
+const predictionService = createPredictionService();
+
+// Attach ONE shared post-commit listener to score completed overs and finalize innings
+// WITHOUT adding any database work inside the simulator's FOR UPDATE ball transaction.
+if (globalForScheduler.__krikbuzzPredictionUnsub) {
+  globalForScheduler.__krikbuzzPredictionUnsub();
+}
+globalForScheduler.__krikbuzzPredictionUnsub = matchEventPublisher.subscribe((event) => {
+  if (event.type === 'ball' && event.isLegal && event.scoreAfter.legalBalls > 0 && event.scoreAfter.legalBalls % 6 === 0) {
+    const completedOver = event.scoreAfter.legalBalls / 6;
+    void predictionService
+      .scoreCompletedOver({ matchId: event.matchId, innings: event.innings, over: completedOver })
+      .catch((err) => {
+        console.error(
+          '[predictions] Failed to score completed over:',
+          err instanceof Error ? err.message : 'Unknown error',
+        );
+      });
+  } else if (event.type === 'innings_end') {
+    void predictionService
+      .finalizeInningsPredictions({ matchId: event.matchId, innings: event.innings })
+      .catch((err) => {
+        console.error(
+          '[predictions] Failed to finalize innings predictions:',
+          err instanceof Error ? err.message : 'Unknown error',
+        );
+      });
+  }
+});
 
 let scheduler: SimulatorScheduler | null = null;
 
@@ -69,6 +101,12 @@ server.listen(env.port, () => {
   console.log(`[server] WebSocket endpoint ready at ws://localhost:${env.port}/ws?matchId=demo&since=0`);
   console.log(`[server] Environment: ${env.nodeEnv}`);
   console.log(`[server] Allowed origins: ${env.allowedOrigins.join(', ')}`);
+  void predictionService.recoverPendingPredictions(DEMO_MATCH_ID).catch((err) => {
+    console.error(
+      '[predictions] Startup recovery skipped:',
+      err instanceof Error ? err.message : 'Unknown error',
+    );
+  });
   startDemoSimulator();
 });
 
@@ -88,6 +126,10 @@ function shutdown(signal: string): void {
   if (globalForScheduler.__krikbuzzDemoScheduler) {
     globalForScheduler.__krikbuzzDemoScheduler.stop();
     globalForScheduler.__krikbuzzDemoScheduler = undefined;
+  }
+  if (globalForScheduler.__krikbuzzPredictionUnsub) {
+    globalForScheduler.__krikbuzzPredictionUnsub();
+    globalForScheduler.__krikbuzzPredictionUnsub = undefined;
   }
 
   const forceExitTimer = setTimeout(() => {

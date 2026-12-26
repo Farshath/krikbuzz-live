@@ -1,8 +1,12 @@
 import type {
   FullScorecard,
+  LeaderboardCategory,
   LeaderboardResponse,
   MyParticipationResponse,
+  MyPredictionsResponse,
   ParticipationHistoryItem,
+  PredictionBucketLabel,
+  PredictionItem,
   ScoreboardSnapshot,
 } from '../types/match';
 import { API_BASE_URL, apiClient } from './api';
@@ -24,10 +28,29 @@ export async function fetchFullScorecard(matchId: string): Promise<FullScorecard
 export async function fetchLeaderboard(
   matchId: string,
   scope: 'current' | 'all' = 'current',
+  category: LeaderboardCategory = 'predictions',
 ): Promise<LeaderboardResponse> {
   const response = await apiClient.get<LeaderboardResponse>(
     `/matches/${encodeURIComponent(matchId)}/leaderboard`,
-    { params: { scope } },
+    { params: { scope, category } },
+  );
+  return response.data;
+}
+
+export async function fetchMyPredictions(matchId: string): Promise<MyPredictionsResponse> {
+  const response = await apiClient.get<MyPredictionsResponse>(
+    `/matches/${encodeURIComponent(matchId)}/predictions/me`,
+  );
+  return response.data;
+}
+
+export async function submitPrediction(
+  matchId: string,
+  payload: { innings: 1 | 2; over: number; bucket: PredictionBucketLabel },
+): Promise<{ prediction: PredictionItem }> {
+  const response = await apiClient.post<{ prediction: PredictionItem }>(
+    `/matches/${encodeURIComponent(matchId)}/predictions`,
+    payload,
   );
   return response.data;
 }

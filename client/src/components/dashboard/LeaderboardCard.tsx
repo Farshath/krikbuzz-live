@@ -1,9 +1,11 @@
 import { AlertCircle, Medal, RefreshCw, Trophy, Users } from 'lucide-react';
-import type { LeaderboardResponse } from '../../types/match';
+import type { LeaderboardCategory, LeaderboardResponse } from '../../types/match';
 
 interface LeaderboardCardProps {
   leaderboard: LeaderboardResponse | null;
   currentUserId: string | null;
+  category: LeaderboardCategory;
+  onCategoryChange: (category: LeaderboardCategory) => void;
   scope: 'current' | 'all';
   onScopeChange: (scope: 'current' | 'all') => void;
   isLoading: boolean;
@@ -28,6 +30,8 @@ function getRankBadgeClass(rank: number): string {
 export function LeaderboardCard({
   leaderboard,
   currentUserId,
+  category,
+  onCategoryChange,
   scope,
   onScopeChange,
   isLoading,
@@ -47,7 +51,9 @@ export function LeaderboardCard({
           </span>
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-white sm:text-base">Fan Leaderboard</h2>
+              <h2 className="text-sm font-semibold text-white sm:text-base">
+                {category === 'predictions' ? 'Prediction Leaderboard' : 'Achievement Leaderboard'}
+              </h2>
               {isLiveConnected ? (
                 <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
@@ -60,40 +66,75 @@ export function LeaderboardCard({
                 ? scope === 'current'
                   ? `Cycle ${leaderboard.cycleNumber} · ${leaderboard.totalParticipants} ${leaderboard.totalParticipants === 1 ? 'fan' : 'fans'}`
                   : `All cycles · ${leaderboard.totalParticipants} ${leaderboard.totalParticipants === 1 ? 'fan' : 'fans'}`
-                : 'Free achievement points ranking'}
+                : category === 'predictions'
+                  ? 'Official over prediction rankings'
+                  : 'Optional free activity rankings'}
             </p>
           </div>
         </div>
 
-        <div
-          role="group"
-          aria-label="Leaderboard scope"
-          className="inline-flex rounded-lg border border-border-subtle bg-navy-950/70 p-0.5"
-        >
-          <button
-            type="button"
-            onClick={() => onScopeChange('current')}
-            aria-pressed={scope === 'current'}
-            className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-emerald-400 ${
-              scope === 'current'
-                ? 'bg-emerald-500/18 text-emerald-300'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Leaderboard category"
+            className="inline-flex rounded-lg border border-border-subtle bg-navy-950/70 p-0.5"
           >
-            Current Cycle
-          </button>
-          <button
-            type="button"
-            onClick={() => onScopeChange('all')}
-            aria-pressed={scope === 'all'}
-            className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-emerald-400 ${
-              scope === 'all'
-                ? 'bg-emerald-500/18 text-emerald-300'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
+            <button
+              type="button"
+              onClick={() => onCategoryChange('predictions')}
+              aria-pressed={category === 'predictions'}
+              className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-emerald-400 ${
+                category === 'predictions'
+                  ? 'bg-emerald-500/18 text-emerald-300'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Predictions
+            </button>
+            <button
+              type="button"
+              onClick={() => onCategoryChange('achievements')}
+              aria-pressed={category === 'achievements'}
+              className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-emerald-400 ${
+                category === 'achievements'
+                  ? 'bg-emerald-500/18 text-emerald-300'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Achievements
+            </button>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Leaderboard scope"
+            className="inline-flex rounded-lg border border-border-subtle bg-navy-950/70 p-0.5"
           >
-            All Cycles
-          </button>
+            <button
+              type="button"
+              onClick={() => onScopeChange('current')}
+              aria-pressed={scope === 'current'}
+              className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-emerald-400 ${
+                scope === 'current'
+                  ? 'bg-emerald-500/18 text-emerald-300'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Current Cycle
+            </button>
+            <button
+              type="button"
+              onClick={() => onScopeChange('all')}
+              aria-pressed={scope === 'all'}
+              className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-emerald-400 ${
+                scope === 'all'
+                  ? 'bg-emerald-500/18 text-emerald-300'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              All Cycles
+            </button>
+          </div>
         </div>
       </div>
 
@@ -124,7 +165,9 @@ export function LeaderboardCard({
           <Users className="mx-auto h-8 w-8 text-slate-500" aria-hidden="true" />
           <h3 className="mt-3 text-sm font-semibold text-white">No entries yet</h3>
           <p className="mx-auto mt-1 max-w-sm text-xs text-slate-400">
-            Be the first fan to check in for this match cycle and earn free achievement points.
+            {category === 'predictions'
+              ? 'Predict the next over run range before it starts to appear on the official leaderboard.'
+              : 'Be the first fan to check in for this match cycle and earn free achievement points.'}
           </p>
         </div>
       ) : (

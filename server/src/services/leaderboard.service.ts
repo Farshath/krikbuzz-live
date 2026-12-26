@@ -16,6 +16,7 @@ export const PARTICIPATION_POINTS = {
 export interface LeaderboardResponseDTO {
   matchId: string;
   cycleNumber: number;
+  category?: 'predictions' | 'achievements';
   scope: 'current' | 'all';
   version: number;
   updatedAt: string;
@@ -76,6 +77,7 @@ export interface LeaderboardRepository {
   getAggregatedScores(input: {
     matchId: string;
     matchCycleId: string | null;
+    category?: 'predictions' | 'achievements';
   }): Promise<AggregatedUserScoreRow[]>;
   getUserParticipationHistory(input: {
     userId: string;
@@ -184,16 +186,27 @@ export function createPrismaLeaderboardRepository(): LeaderboardRepository {
       };
     },
 
-    async getAggregatedScores({ matchId, matchCycleId }) {
+    async getAggregatedScores({ matchId, matchCycleId, category = 'predictions' }) {
       const prisma = getPrismaClient();
+      const where = matchCycleId ? { matchId, matchCycleId } : { matchId };
       // Single DB groupBy aggregation — zero N+1 queries.
-      const grouped = await prisma.fanPointLedger.groupBy({
-        by: ['userId'],
-        where: matchCycleId ? { matchId, matchCycleId } : { matchId },
-        _sum: { points: true },
-        _count: { id: true },
-        _max: { createdAt: true },
-      });
+      // Official M4 prediction points live strictly separate from optional Phase 7A achievement points.
+      const grouped =
+        category === 'predictions'
+          ? await prisma.predictionPointLedger.groupBy({
+              by: ['userId'],
+              where,
+              _sum: { points: true },
+              _count: { id: true },
+              _max: { createdAt: true },
+            })
+          : await prisma.fanPointLedger.groupBy({
+              by: ['userId'],
+              where,
+              _sum: { points: true },
+              _count: { id: true },
+              _max: { createdAt: true },
+            });
 
       if (grouped.length === 0) {
         return [];
@@ -307,7 +320,7 @@ export function createPrismaLeaderboardRepository(): LeaderboardRepository {
 export interface LeaderboardService {
   getLeaderboard(
     matchId: string,
-    options?: { scope?: 'current' | 'all'; limit?: number },
+    options?: { category?: 'predictions' | 'achievements'; scope?: 'current' | 'all'; limit?: number },
   ): Promise<LeaderboardResponseDTO>;
   getMyParticipation(userId: string, matchId: string): Promise<MyParticipationResponseDTO>;
   recordParticipation(
@@ -337,6 +350,7 @@ export function createLeaderboardService(
 
   return {
     async getLeaderboard(matchId, options = {}) {
+      const category = options.category ?? 'predictions';
       const scope = options.scope ?? 'current';
       const limit = options.limit ?? 50;
 
@@ -348,12 +362,14 @@ export function createLeaderboardService(
       const rows = await repository.getAggregatedScores({
         matchId: ctx.matchId,
         matchCycleId: scope === 'current' ? ctx.matchCycleId : null,
+        category,
       });
 
       const ranked = rankLeaderboardRows(rows);
       return {
         matchId: ctx.matchId,
         cycleNumber: ctx.cycleNumber,
+        category,
         scope,
         version: currentVersion(ctx.matchId),
         updatedAt: new Date().toISOString(),
@@ -372,6 +388,7 @@ export function createLeaderboardService(
         repository.getAggregatedScores({
           matchId: ctx.matchId,
           matchCycleId: ctx.matchCycleId,
+          category: 'achievements',
         }),
         repository.getUserCycleReferences({
           userId,
@@ -470,10 +487,11 @@ export function createLeaderboardService(
         throw error;
       }
 
-      // Compute shared leaderboard snapshot ONCE post-commit and publish to all room viewers.
+      // Compute shared achievement leaderboard snapshot ONCE post-commit and publish to all room viewers.
       const rows = await repository.getAggregatedScores({
         matchId: ctx.matchId,
         matchCycleId: ctx.matchCycleId,
+        category: 'achievements',
       });
       const ranked = rankLeaderboardRows(rows);
       const version = nextVersion(ctx.matchId);
@@ -482,6 +500,7 @@ export function createLeaderboardService(
       const leaderboard: LeaderboardResponseDTO = {
         matchId: ctx.matchId,
         cycleNumber: ctx.cycleNumber,
+        category: 'achievements',
         scope: 'current',
         version,
         updatedAt,
@@ -493,6 +512,7 @@ export function createLeaderboardService(
         type: 'leaderboard_update',
         matchId: leaderboard.matchId,
         cycleNumber: leaderboard.cycleNumber,
+        category: 'achievements',
         scope: leaderboard.scope,
         version: leaderboard.version,
         updatedAt: leaderboard.updatedAt,

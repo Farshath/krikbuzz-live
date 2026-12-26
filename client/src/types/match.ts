@@ -178,14 +178,50 @@ export interface LeaderboardEntry {
   participationCount: number;
 }
 
+export type LeaderboardCategory = 'predictions' | 'achievements';
+
 export interface LeaderboardResponse {
   matchId: string;
   cycleNumber: number;
+  category?: LeaderboardCategory;
   scope: 'current' | 'all';
   version: number;
   updatedAt: string;
   totalParticipants: number;
   entries: LeaderboardEntry[];
+}
+
+export type PredictionBucketLabel = '0-5' | '6-10' | '11+';
+export type PredictionStatus = 'PENDING' | 'SCORED' | 'VOID';
+
+export interface PredictionItem {
+  id: string;
+  matchId: string;
+  cycleNumber: number;
+  innings: number;
+  over: number;
+  bucket: PredictionBucketLabel;
+  status: PredictionStatus;
+  actualRuns: number | null;
+  actualBucket: PredictionBucketLabel | null;
+  pointsAwarded: number;
+  scoredAt: string | null;
+  createdAt: string;
+}
+
+export interface MyPredictionsResponse {
+  matchId: string;
+  cycleNumber: number;
+  oversPerInnings: number;
+  matchStatus: 'SCHEDULED' | 'LIVE' | 'INNINGS_BREAK' | 'COMPLETED';
+  currentInnings: number;
+  currentOver: number | null;
+  nextOpenOver: { innings: 1 | 2; over: number } | null;
+  nextOpenPrediction: PredictionItem | null;
+  rank: number | null;
+  totalPoints: number;
+  predictionCount: number;
+  history: PredictionItem[];
 }
 
 export interface LeaderboardUpdateEvent extends LeaderboardResponse {

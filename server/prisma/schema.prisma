@@ -74,6 +74,18 @@ enum ParticipationType {
   INNINGS_ENGAGEMENT
 }
 
+enum PredictionBucket {
+  RANGE_0_5
+  RANGE_6_10
+  RANGE_11_PLUS
+}
+
+enum PredictionStatus {
+  PENDING
+  SCORED
+  VOID
+}
+
 // ---------------------------------------------------------------------------
 // Models
 // ---------------------------------------------------------------------------
@@ -90,6 +102,8 @@ model User {
   refreshSessions RefreshSession[]
   participations  FanParticipation[]
   pointLedger     FanPointLedger[]
+  predictions     Prediction[]
+  predictionPts   PredictionPointLedger[]
 
   @@map("users")
 }
@@ -171,6 +185,8 @@ model Match {
   chatMessages    ChatMessage[]
   participations  FanParticipation[]
   pointLedger     FanPointLedger[]
+  predictions     Prediction[]
+  predictionPts   PredictionPointLedger[]
 
   @@index([status])
   @@index([teamAId])
@@ -194,6 +210,8 @@ model MatchCycle {
   innings        Innings[]
   participations FanParticipation[]
   pointLedger    FanPointLedger[]
+  predictions    Prediction[]
+  predictionPts  PredictionPointLedger[]
 
   @@unique([matchId, cycleNumber])
   @@index([matchId, status])
@@ -355,4 +373,55 @@ model FanPointLedger {
   @@index([matchCycleId, userId])
   @@index([userId, createdAt])
   @@map("fan_point_ledger")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 7B — Official M4 Free Over Predictions & Points Ledger
+// ---------------------------------------------------------------------------
+
+model Prediction {
+  id              String                 @id @default(cuid())
+  userId          String
+  matchId         String
+  matchCycleId    String
+  innings         Int
+  over            Int
+  bucket          PredictionBucket
+  status          PredictionStatus       @default(PENDING)
+  actualRuns      Int?
+  actualBucket    PredictionBucket?
+  pointsAwarded   Int                    @default(0)
+  scoredAt        DateTime?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+  user            User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  match           Match                  @relation(fields: [matchId], references: [id], onDelete: Restrict)
+  matchCycle      MatchCycle             @relation(fields: [matchCycleId], references: [id], onDelete: Restrict)
+  ledgerEntry     PredictionPointLedger?
+
+  // Strict DB-level guarantee: one submission per fan per over within a match cycle.
+  @@unique([userId, matchCycleId, innings, over])
+  @@index([matchId, matchCycleId, innings, over, status])
+  @@index([userId, matchId, createdAt])
+  @@map("predictions")
+}
+
+model PredictionPointLedger {
+  id           String     @id @default(cuid())
+  userId       String
+  matchId      String
+  matchCycleId String
+  predictionId String     @unique
+  points       Int
+  reason       String
+  createdAt    DateTime   @default(now())
+  user         User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  match        Match      @relation(fields: [matchId], references: [id], onDelete: Restrict)
+  matchCycle   MatchCycle @relation(fields: [matchCycleId], references: [id], onDelete: Restrict)
+  prediction   Prediction @relation(fields: [predictionId], references: [id], onDelete: Restrict)
+
+  @@index([matchId, userId])
+  @@index([matchCycleId, userId])
+  @@index([userId, createdAt])
+  @@map("prediction_point_ledger")
 }

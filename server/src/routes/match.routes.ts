@@ -1,16 +1,19 @@
 import { Router } from 'express';
 import { createLeaderboardController } from '../controllers/leaderboard.controller';
 import { createMatchController, type MatchControllerDeps } from '../controllers/match.controller';
+import { createPredictionController } from '../controllers/prediction.controller';
 import { createSimulatorController } from '../controllers/simulator.controller';
 import { createRequireAuth } from '../middleware/auth.middleware';
 import { requireRole } from '../middleware/role.middleware';
 import { createAuthService, type AuthService } from '../services/auth.service';
 import { createLeaderboardService, type LeaderboardService } from '../services/leaderboard.service';
+import { createPredictionService, type PredictionService } from '../services/prediction.service';
 import { createSimulatorService, type SimulatorService } from '../services/simulator.service';
 
 export interface MatchRouterOptions extends MatchControllerDeps {
   simulatorService?: SimulatorService;
   leaderboardService?: LeaderboardService;
+  predictionService?: PredictionService;
   authService?: AuthService;
 }
 
@@ -19,6 +22,9 @@ export function createMatchRouter(options: MatchRouterOptions = {}): Router {
   const matchController = createMatchController(options);
   const leaderboardController = createLeaderboardController(
     options.leaderboardService ?? createLeaderboardService(),
+  );
+  const predictionController = createPredictionController(
+    options.predictionService ?? createPredictionService(),
   );
   const simulatorController = createSimulatorController(
     options.simulatorService ?? createSimulatorService(),
@@ -36,13 +42,25 @@ export function createMatchRouter(options: MatchRouterOptions = {}): Router {
     (req, res, next) => void matchController.getScorecard(req, res, next),
   );
 
-  // Required public live leaderboard endpoint (never exposes private user details).
+  // Required public live leaderboard endpoint (official M4 prediction game rankings by default).
   router.get(
     '/:id/leaderboard',
     (req, res, next) => void leaderboardController.getLeaderboard(req, res, next),
   );
 
-  // Authenticated free fan participation endpoints (server-assigned points only).
+  // Official M4 authenticated over prediction endpoints.
+  router.get(
+    '/:id/predictions/me',
+    requireAuth,
+    (req, res, next) => void predictionController.getMyPredictions(req, res, next),
+  );
+  router.post(
+    '/:id/predictions',
+    requireAuth,
+    (req, res, next) => void predictionController.submitPrediction(req, res, next),
+  );
+
+  // Authenticated optional Phase 7A free fan achievement participation endpoints.
   router.get(
     '/:id/participation/me',
     requireAuth,

@@ -4,16 +4,22 @@ import { extractApiErrorMessage } from '../../services/auth.service';
 import {
   fetchLeaderboard,
   fetchMyParticipation,
+  fetchMyPredictions,
   submitParticipation,
+  submitPrediction,
 } from '../../services/match.service';
 import type {
+  LeaderboardCategory,
   LeaderboardResponse,
   LeaderboardUpdateEvent,
   MyParticipationResponse,
+  MyPredictionsResponse,
   ParticipationActivity,
+  PredictionBucketLabel,
 } from '../../types/match';
 import { FanParticipationPanel } from './FanParticipationPanel';
 import { LeaderboardCard } from './LeaderboardCard';
+import { PredictionPanel } from './PredictionPanel';
 
 interface LeaderboardTabProps {
   matchId: string;
@@ -29,10 +35,19 @@ export function LeaderboardTab({
   isLiveConnected,
 }: LeaderboardTabProps) {
   const { user, isAuthenticated } = useAuth();
+  const [category, setCategory] = useState<LeaderboardCategory>('predictions');
   const [scope, setScope] = useState<'current' | 'all'>('current');
   const [leaderboard, setLeaderboard] = useState<LeaderboardResponse | null>(null);
   const [isLoadingBoard, setIsLoadingBoard] = useState(true);
   const [boardError, setBoardError] = useState<string | null>(null);
+
+  const [predictions, setPredictions] = useState<MyPredictionsResponse | null>(null);
+  const [isLoadingPredictions, setIsLoadingPredictions] = useState(false);
+  const [isSubmittingPrediction, setIsSubmittingPrediction] = useState(false);
+  const [predictionFeedback, setPredictionFeedback] = useState<{
+    tone: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   const [participation, setParticipation] = useState<MyParticipationResponse | null>(null);
   const [isLoadingMine, setIsLoadingMine] = useState(false);
@@ -44,36 +59,45 @@ export function LeaderboardTab({
   const lastVersionRef = useRef(0);
   const lastCycleRef = useRef(cycleNumber);
   const lastScopeRef = useRef(scope);
+  const lastCategoryRef = useRef(category);
   const hasConnectedOnceRef = useRef(false);
   const wasDisconnectedRef = useRef(false);
 
-  // Reset version cursor when match cycle or scope changes so new cycles are never dropped.
+  // Reset version cursor when match cycle, scope, or category changes.
   useEffect(() => {
-    if (lastCycleRef.current !== cycleNumber || lastScopeRef.current !== scope) {
+    if (
+      lastCycleRef.current !== cycleNumber ||
+      lastScopeRef.current !== scope ||
+      lastCategoryRef.current !== category
+    ) {
       lastCycleRef.current = cycleNumber;
       lastScopeRef.current = scope;
+      lastCategoryRef.current = category;
       lastVersionRef.current = 0;
     }
-  }, [cycleNumber, scope]);
+  }, [cycleNumber, scope, category]);
 
   const loadLeaderboard = useCallback(async () => {
     setIsLoadingBoard(true);
     setBoardError(null);
     try {
-      const data = await fetchLeaderboard(matchId, scope);
-      // Guard against stale REST response overwriting a newer WebSocket leaderboard update.
+      const data = await fetchLeaderboard(matchId, scope, category);
       setLeaderboard((prev) => {
         if (
           prev &&
           prev.matchId === data.matchId &&
           prev.cycleNumber === data.cycleNumber &&
           prev.scope === data.scope &&
+          prev.category === data.category &&
           prev.version > data.version
         ) {
           return prev;
         }
         lastVersionRef.current = Math.max(
-          prev && prev.cycleNumber === data.cycleNumber && prev.scope === data.scope
+          prev &&
+            prev.cycleNumber === data.cycleNumber &&
+            prev.scope === data.scope &&
+            prev.category === data.category
             ? lastVersionRef.current
             : 0,
           data.version,
@@ -85,23 +109,23 @@ export function LeaderboardTab({
     } finally {
       setIsLoadingBoard(false);
     }
-  }, [matchId, scope]);
+  }, [matchId, scope, category]);
 
-  // Recover current leaderboard state once whenever WebSocket RECONNECTS after a drop
-  // (skip initial CONNECTING -> LIVE transition to avoid a duplicate initial REST call).
-  useEffect(() => {
-    if (isLiveConnected) {
-      if (hasConnectedOnceRef.current && wasDisconnectedRef.current) {
-        wasDisconnectedRef.current = false;
-        void loadLeaderboard();
-      }
-      hasConnectedOnceRef.current = true;
+  const loadMyPredictions = useCallback(async () => {
+    if (!isAuthenticated) {
+      setPredictions(null);
       return;
     }
-    if (hasConnectedOnceRef.current) {
-      wasDisconnectedRef.current = true;
+    setIsLoadingPredictions(true);
+    try {
+      const data = await fetchMyPredictions(matchId);
+      setPredictions(data);
+    } catch {
+      // Keep last valid state silently on transient hiccups.
+    } finally {
+      setIsLoadingPredictions(false);
     }
-  }, [isLiveConnected, loadLeaderboard]);
+  }, [matchId, isAuthenticated]);
 
   const loadMyParticipation = useCallback(async () => {
     if (!isAuthenticated) {
@@ -119,21 +143,41 @@ export function LeaderboardTab({
     }
   }, [matchId, isAuthenticated]);
 
+  // Recover leaderboard & personal prediction state once on a TRUE WebSocket reconnect.
+  useEffect(() => {
+    if (isLiveConnected) {
+      if (hasConnectedOnceRef.current && wasDisconnectedRef.current) {
+        wasDisconnectedRef.current = false;
+        void loadLeaderboard();
+        void loadMyPredictions();
+      }
+      hasConnectedOnceRef.current = true;
+      return;
+    }
+    if (hasConnectedOnceRef.current) {
+      wasDisconnectedRef.current = true;
+    }
+  }, [isLiveConnected, loadLeaderboard, loadMyPredictions]);
+
   useEffect(() => {
     void loadLeaderboard();
   }, [loadLeaderboard, cycleNumber]);
 
   useEffect(() => {
+    void loadMyPredictions();
+  }, [loadMyPredictions, cycleNumber]);
+
+  useEffect(() => {
     void loadMyParticipation();
   }, [loadMyParticipation, cycleNumber]);
 
-  // Apply real-time WebSocket leaderboard updates guarded monotonically by version
-  // so stale events never overwrite newer rankings.
+  // Apply real-time WebSocket leaderboard updates guarded monotonically by version.
   useEffect(() => {
     if (!liveLeaderboard || liveLeaderboard.matchId !== matchId) {
       return;
     }
-    if (scope !== 'current') {
+    const eventCategory = liveLeaderboard.category ?? 'achievements';
+    if (eventCategory !== category || scope !== 'current') {
       return;
     }
     if (liveLeaderboard.cycleNumber !== cycleNumber) {
@@ -147,6 +191,7 @@ export function LeaderboardTab({
     setLeaderboard({
       matchId: liveLeaderboard.matchId,
       cycleNumber: liveLeaderboard.cycleNumber,
+      category: eventCategory,
       scope: liveLeaderboard.scope,
       version: liveLeaderboard.version,
       updatedAt: liveLeaderboard.updatedAt,
@@ -154,7 +199,9 @@ export function LeaderboardTab({
       entries: liveLeaderboard.entries,
     });
 
-    if (user) {
+    if (eventCategory === 'predictions' && isAuthenticated) {
+      void loadMyPredictions();
+    } else if (eventCategory === 'achievements' && user) {
       const mine = liveLeaderboard.entries.find((e) => e.userId === user.id);
       if (mine) {
         setParticipation((prev) =>
@@ -169,7 +216,36 @@ export function LeaderboardTab({
         );
       }
     }
-  }, [liveLeaderboard, matchId, scope, cycleNumber, user]);
+  }, [liveLeaderboard, matchId, category, scope, cycleNumber, user, isAuthenticated, loadMyPredictions]);
+
+  async function handleSubmitPrediction(payload: {
+    innings: 1 | 2;
+    over: number;
+    bucket: PredictionBucketLabel;
+  }): Promise<void> {
+    if (isSubmittingPrediction) {
+      return;
+    }
+    setIsSubmittingPrediction(true);
+    setPredictionFeedback(null);
+
+    try {
+      await submitPrediction(matchId, payload);
+      await loadMyPredictions();
+      setPredictionFeedback({
+        tone: 'success',
+        text: `Prediction submitted: ${payload.bucket} runs for Innings ${payload.innings}, Over ${payload.over}.`,
+      });
+    } catch (error) {
+      setPredictionFeedback({
+        tone: 'error',
+        text: extractApiErrorMessage(error, 'Could not submit prediction right now.'),
+      });
+      await loadMyPredictions();
+    } finally {
+      setIsSubmittingPrediction(false);
+    }
+  }
 
   async function handleParticipate(activity: ParticipationActivity): Promise<void> {
     const key = `${activity.type}:${activity.inningsNumber ?? 'cycle'}`;
@@ -184,10 +260,14 @@ export function LeaderboardTab({
         type: activity.type,
         ...(activity.inningsNumber !== undefined ? { inningsNumber: activity.inningsNumber } : {}),
       });
-      if (scope === 'current' && result.leaderboard.version >= lastVersionRef.current) {
+      if (
+        category === 'achievements' &&
+        scope === 'current' &&
+        result.leaderboard.version >= lastVersionRef.current
+      ) {
         lastVersionRef.current = result.leaderboard.version;
         setLeaderboard(result.leaderboard);
-      } else if (scope === 'all') {
+      } else if (category === 'achievements' && scope === 'all') {
         void loadLeaderboard();
       }
       await loadMyParticipation();
@@ -211,6 +291,8 @@ export function LeaderboardTab({
         <LeaderboardCard
           leaderboard={leaderboard}
           currentUserId={user?.id ?? null}
+          category={category}
+          onCategoryChange={setCategory}
           scope={scope}
           onScopeChange={setScope}
           isLoading={isLoadingBoard}
@@ -220,14 +302,25 @@ export function LeaderboardTab({
         />
       </div>
       <div className="lg:col-span-5">
-        <FanParticipationPanel
-          isAuthenticated={isAuthenticated}
-          participation={participation}
-          isLoading={isLoadingMine}
-          submittingKey={submittingKey}
-          feedback={feedback}
-          onParticipate={(activity) => void handleParticipate(activity)}
-        />
+        {category === 'predictions' ? (
+          <PredictionPanel
+            isAuthenticated={isAuthenticated}
+            data={predictions}
+            isLoading={isLoadingPredictions}
+            isSubmitting={isSubmittingPrediction}
+            feedback={predictionFeedback}
+            onSubmit={(payload) => void handleSubmitPrediction(payload)}
+          />
+        ) : (
+          <FanParticipationPanel
+            isAuthenticated={isAuthenticated}
+            participation={participation}
+            isLoading={isLoadingMine}
+            submittingKey={submittingKey}
+            feedback={feedback}
+            onParticipate={(activity) => void handleParticipate(activity)}
+          />
+        )}
       </div>
     </div>
   );

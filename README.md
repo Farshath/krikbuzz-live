@@ -8,7 +8,28 @@ Built for **AccioJob India AI Open Round 2**. The project is developed increment
 
 ## Current Development Status
 
-**Day 3 — Phase 7: Free Fan Engagement & Live Leaderboard** (implemented & validating)
+**Day 4 — Phase 7B: Official M4 Over Predictions & Live Leaderboard** (implemented & validating)
+
+### Implemented in Phase 7B (Official M4)
+- **Additive PostgreSQL schema (`20261226210000_add_predictions`):** `Prediction` (`predictions`) and immutable 1:1 `PredictionPointLedger` (`prediction_point_ledger`) with `PredictionBucket` (`0-5`, `6-10`, `11+`), `PredictionStatus` (`PENDING`, `SCORED`, `VOID`), non-negative `CHECK` constraints, `ON DELETE RESTRICT`, and unique `(userId, matchCycleId, innings, over)`.
+- **Official M4 API contract:**
+  - `POST /api/matches/:id/predictions` (`requireAuth`, strict Zod `.strict()`): `{ "innings": 1, "over": 5, "bucket": "6-10" }` (1-indexed cricket over; maps to `balls.overNumber = over - 1`). Rejects invalid buckets/overs/spoofed fields (`400`), started/completed overs (`409`), and duplicate/concurrent submissions (`409`).
+  - `GET /api/matches/:id/predictions/me` (`requireAuth`): next open over, current locked over, user's submitted prediction, official M4 rank/points, and personal prediction history.
+  - `GET /api/matches/:id/leaderboard` (public): returns **official M4 prediction rankings by default** (`category=predictions`); optional Phase 7A achievement rankings stay strictly separate at `?category=achievements`.
+- **Scoring & edge cases:**
+  - Exact range (`distance = 0`): **`+10` points** · Adjacent range (`distance = 1`, `0-5`↔`6-10` or `6-10`↔`11+`): **`+3` points** · Opposite (`distance = 2`): **`0` points**.
+  - Runs include **all** batter runs + extras (wides, no-balls, byes, leg-byes).
+  - **Incomplete final over** (all-out or target reached mid-over): scored using its actual total runs conceded before innings end.
+  - **Unplayed future overs** after innings end: marked `VOID` (`0` points) so history never stays stuck `PENDING`.
+  - **Post-commit & restart recovery:** a single shared listener in `server.ts` scores completed overs / finalizes innings **after** the ball transaction commits (zero extra lock latency). `recoverPendingPredictions('demo')` runs once on server startup, and conditional `updateMany({ where: { id, status: 'PENDING' } })` guarantees idempotency across retries and replays.
+- **Dashboard UI:** `PredictionPanel` integrated cleanly inside the existing `Leaderboard` tab (no extra nav tabs), with `Predictions` / `Achievements` toggle on `LeaderboardCard`, guest prompt, 3 selectable range buttons, duplicate-disabled submit, locked/submitted/scored/void states, and refresh persistence.
+- **Milestone classification:**
+  - **M4 — Predictions and leaderboard:** **Implemented** (verified with isolated tests, live APIs, and Chrome checks; live authenticated prediction submission verified separately without polluting demo DB).
+  - **M5 — Fan chat and moderation:** Pending (not implemented yet).
+  - **M6 — AI commentary and grounded Q&A:** Pending (not implemented yet).
+  - **M7 — Product quality:** Ongoing.
+
+### Completed in Phase 7A
 
 ### Implemented in Phase 7
 - **Additive PostgreSQL schema (`20261225233000_add_fan_participation_and_points`):** `FanParticipation` (`fan_participations`) and immutable `FanPointLedger` (`fan_point_ledger`) with `ParticipationType` (`MATCH_CHECK_IN` = 10 pts, `INNINGS_ENGAGEMENT` = 5 pts), non-negative `CHECK` constraints, `ON DELETE RESTRICT`, and unique `(userId, matchCycleId, type, referenceKey)` duplicate prevention.
@@ -294,8 +315,10 @@ npm.cmd run auth:create-admin
 | `GET` | `/api/matches/:id/balls?since=<seq>` | Public | `200` | `{ "balls": [ { "type": "ball", "seq": 1, ... } ] }` |
 | `GET` | `/api/matches/:id/scoreboard` | Public | `200` | Full database-backed scoreboard snapshot |
 | `GET` | `/api/matches/:id/scorecard` | Public | `200` | Active-cycle two-innings scorecard (batters, bowlers with maidens, extras, FoW, squads) |
-| `GET` | `/api/matches/:id/leaderboard?scope=current\|all&limit=50` | Public | `200` | Live match leaderboard (public display names & free points only) |
-| `GET` | `/api/matches/:id/participation/me` | Bearer JWT | `200` | Authenticated fan rank, available free activities, and history |
+| `GET` | `/api/matches/:id/leaderboard?category=predictions\|achievements&scope=current\|all&limit=50` | Public | `200` | Live match leaderboard (official M4 prediction rankings by default) |
+| `POST` | `/api/matches/:id/predictions` | Bearer JWT | `201` | Submits free next-over run-range prediction (`409` if locked or duplicate) |
+| `GET` | `/api/matches/:id/predictions/me` | Bearer JWT | `200` | Next open over, saved prediction, official M4 rank/points, and history |
+| `GET` | `/api/matches/:id/participation/me` | Bearer JWT | `200` | Authenticated fan optional achievement rank, activities, and history |
 | `POST` | `/api/matches/:id/participation` | Bearer JWT | `201` | Records free check-in / innings engagement (`409` on duplicate) |
 | `POST` | `/api/matches/:id/simulate` | Bearer JWT (`admin`) | `201` | Single committed `ball` event DTO |
 

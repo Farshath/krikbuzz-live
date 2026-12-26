@@ -333,7 +333,7 @@ describe('Phase 7 — Fan Engagement, Points Ledger & Live Leaderboard', () => {
       .set('Authorization', `Bearer ${fan.token}`)
       .send({ type: 'MATCH_CHECK_IN' });
 
-    const res = await request(app).get('/api/matches/demo/leaderboard');
+    const res = await request(app).get('/api/matches/demo/leaderboard?category=achievements');
     expect(res.status).toBe(200);
     const jsonText = JSON.stringify(res.body);
     expect(jsonText).not.toContain('private.email@example.com');
@@ -389,13 +389,13 @@ describe('Phase 7 — Fan Engagement, Points Ledger & Live Leaderboard', () => {
       .set('Authorization', `Bearer ${fan.token}`)
       .send({ type: 'MATCH_CHECK_IN' });
 
-    const currentDemo = await request(app).get('/api/matches/demo/leaderboard?scope=current');
+    const currentDemo = await request(app).get('/api/matches/demo/leaderboard?category=achievements&scope=current');
     expect(currentDemo.body.entries[0].totalPoints).toBe(10);
 
-    const allDemo = await request(app).get('/api/matches/demo/leaderboard?scope=all');
+    const allDemo = await request(app).get('/api/matches/demo/leaderboard?category=achievements&scope=all');
     expect(allDemo.body.entries[0].totalPoints).toBe(20);
 
-    const otherMatch = await request(app).get('/api/matches/other/leaderboard?scope=current');
+    const otherMatch = await request(app).get('/api/matches/other/leaderboard?category=achievements&scope=current');
     expect(otherMatch.body.entries[0].totalPoints).toBe(10);
 
     // Personal history returns authenticated fan's history and Cycle 2 rank.

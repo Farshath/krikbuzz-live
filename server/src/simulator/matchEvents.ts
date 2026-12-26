@@ -42,6 +42,7 @@ export interface LeaderboardUpdateEvent {
   type: 'leaderboard_update';
   matchId: string;
   cycleNumber: number;
+  category?: 'predictions' | 'achievements';
   scope: 'current' | 'all';
   version: number;
   updatedAt: string;
