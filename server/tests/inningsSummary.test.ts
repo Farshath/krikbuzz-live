@@ -9,6 +9,7 @@ import {
   BudgetedAiSummaryGenerator,
   computeInningsFactsAndHighlights,
   InningsSummaryService,
+  stripOptionalJsonFence,
   validateInningsSummaryProse,
   type InningsSummaryBallFact,
   type InningsSummaryInput,
@@ -267,6 +268,115 @@ describe('Phase 11E / 11E.1 — AI Innings Summary Accuracy & Grounding', () => 
     expect(validateInningsSummaryProse('Chennai Strikers were bowled out for 25/2 in 2.0 overs.', facts).valid).toBe(false);
     expect(validateInningsSummaryProse('Chennai Strikers finished on 25/2, tying the match.', facts).valid).toBe(false);
     expect(validateInningsSummaryProse('Chennai Strikers finished on 999/2 in 2.0 overs.', facts).valid).toBe(false);
+  });
+
+  it('distinguishes losing margin (57) from target shortfall (58) and rejects swapped values', () => {
+    const mumbaiLoss: InningsSummaryInput = {
+      inningsId: 'inn-loss',
+      matchId: 'demo',
+      cycleNumber: 90,
+      inningsNumber: 2,
+      battingTeamName: 'Mumbai Titans',
+      bowlingTeamName: 'Chennai Strikers',
+      totalRuns: 149,
+      wickets: 6,
+      legalBalls: 120,
+      target: 207,
+      oversPerInnings: 20,
+      balls: SAMPLE_FULL_BALLS,
+    };
+    const facts = computeInningsFactsAndHighlights(mumbaiLoss);
+    expect(facts.losingMargin).toBe(57);
+    expect(facts.targetShortfall).toBe(58);
+    expect(facts.deterministicSummary).toBe(
+      'Mumbai Titans finished on 149/6 in 20.0 overs, losing by 57 runs (target 207).',
+    );
+
+    // Legitimate capitalized phrases and valid margin/shortfall numbers pass.
+    expect(
+      validateInningsSummaryProse(
+        'In the Second Innings, Mumbai Titans posted 149/6 in 20.0 overs with a Run Rate of 7.45, losing by 57 runs (58 runs short of 207).',
+        facts,
+      ),
+    ).toEqual({ valid: true });
+
+    // Swapped losing margin vs target shortfall MUST be rejected!
+    expect(
+      validateInningsSummaryProse(
+        'Mumbai Titans finished on 149/6 in 20.0 overs, losing by 58 runs (target 207).',
+        facts,
+      ),
+    ).toEqual({ valid: false, reason: 'LOSE_MARGIN_MISMATCH' });
+    expect(
+      validateInningsSummaryProse(
+        'Mumbai Titans posted 149/6 in 20.0 overs, finishing 57 runs short of 207.',
+        facts,
+      ),
+    ).toEqual({ valid: false, reason: 'TARGET_SHORTFALL_MISMATCH' });
+  });
+
+  it('strips optional enclosing markdown JSON fences and rejects malformed JSON or prose', async () => {
+    expect(stripOptionalJsonFence('```json\n{"summary":"ok"}\n```')).toBe('{"summary":"ok"}');
+    expect(stripOptionalJsonFence('{"summary":"ok"}')).toBe('{"summary":"ok"}');
+    expect(stripOptionalJsonFence('Here is JSON: {"summary":"ok"}')).toBe(
+      'Here is JSON: {"summary":"ok"}',
+    );
+
+    const { store } = makeMemoryBudgetStore();
+    const budget = new DurablePostgresAiBudget({
+      feature: 'innings_summary',
+      dailyLimit: 500,
+      store,
+      nowFn: () => new Date('2026-12-27T12:00:00.000Z'),
+    });
+    const input = buildConsistentInnings({ balls: SAMPLE_FULL_BALLS });
+    const facts = computeInningsFactsAndHighlights(input);
+
+    // Valid fenced JSON succeeds with isAiGenerated: true.
+    const fencedClient = {
+      chat: vi.fn(async () => ({
+        content: '```json\n{"summary":"Chennai Strikers reached 25/2 in 2.0 overs in the First Innings."}\n```',
+        provider: 'cloudflare',
+        model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+      })),
+    } as unknown as BoundedAiClient;
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    try {
+      const okRes = await new BudgetedAiSummaryGenerator({
+        client: fencedClient,
+        budget,
+        enabled: true,
+        getActiveViewerCount: () => 2,
+      }).generateSummaryProse(input, facts);
+      expect(okRes.source).toBe('ai_fresh');
+      expect(okRes.isAiGenerated).toBe(true);
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('[ai:summary] outcome=success provider=cloudflare stage=ok'));
+
+      // Malformed JSON logs parse_json and falls back honestly.
+      const badJsonClient = {
+        chat: vi.fn(async () => ({
+          content: 'Sure! Here is the summary: not valid json',
+          provider: 'cloudflare',
+          model: 'test',
+        })),
+      } as unknown as BoundedAiClient;
+      const badRes = await new BudgetedAiSummaryGenerator({
+        client: badJsonClient,
+        budget,
+        enabled: true,
+        getActiveViewerCount: () => 2,
+      }).generateSummaryProse({ ...input, inningsId: 'inn-bad-json' }, facts);
+      expect(badRes.source).toBe('fallback');
+      expect(badRes.isAiGenerated).toBe(false);
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('[ai:summary] outcome=fallback provider=cloudflare stage=parse_json code=MALFORMED_JSON'),
+      );
+    } finally {
+      logSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
   });
 
   it('uses fresh AI when enabled with durable budget and prevents duplicate summaries across cycles', async () => {

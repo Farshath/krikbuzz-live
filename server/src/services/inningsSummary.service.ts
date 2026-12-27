@@ -63,12 +63,57 @@ function plural(count: number, singular: string, pluralForm = `${singular}s`): s
   return `${count} ${count === 1 ? singular : pluralForm}`;
 }
 
+const ALLOWED_CRICKET_PHRASES = new Set<string>([
+  'first innings',
+  'second innings',
+  'run rate',
+  'required rate',
+  'required run',
+  'power play',
+  'total extras',
+  'final over',
+  'opening over',
+  'death overs',
+  'opening stand',
+  'target score',
+  'net run',
+]);
+
+/**
+ * Strips optional enclosing Markdown JSON code fences (```json ... ``` or ``` ... ```)
+ * ONLY when the entire response is a single fenced block. Does not strip arbitrary prose.
+ */
+export function stripOptionalJsonFence(raw: string): string {
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return match ? match[1].trim() : trimmed;
+}
+
+function logSummaryDiagnostic(input: {
+  provider: string;
+  stage: 'budget_denied' | 'provider_error' | 'timeout' | 'parse_json' | 'parse_schema' | 'validate_grounding' | 'ok';
+  outcome: 'success' | 'fallback';
+  code: string;
+  httpStatus?: number;
+  elapsedMs: number;
+}): void {
+  const statusStr = input.httpStatus !== undefined ? String(input.httpStatus) : 'none';
+  const line = `[ai:summary] outcome=${input.outcome} provider=${input.provider} stage=${input.stage} code=${input.code} httpStatus=${statusStr} elapsedMs=${input.elapsedMs}`;
+  if (input.outcome === 'success') {
+    console.log(line);
+  } else {
+    console.warn(line);
+  }
+}
+
 export interface ComputedInningsSummaryFacts {
   overs: string;
   runRate: number;
   totalFours: number;
   totalSixes: number;
   totalExtras: number;
+  losingMargin: number | null;
+  targetShortfall: number | null;
   topBatterLabel: string;
   bestBowlerLabel: string;
   bestOverLabel: string;
@@ -175,7 +220,9 @@ export function computeInningsFactsAndHighlights(
     bestOverLabel = `Highest-scoring over: Over ${overIdx + 1} (${plural(runs, 'run')}).`;
   }
 
-  // Build concise, factual outcome summary.
+  // Build concise, factual outcome summary with exact cricket margin vs target shortfall math.
+  let losingMargin: number | null = null;
+  let targetShortfall: number | null = null;
   let outcomeSentence = `${input.battingTeamName} finished on ${input.totalRuns}/${input.wickets} in ${overs} overs (RR ${runRate.toFixed(2)}).`;
   if (input.inningsNumber === 2 && input.target !== null) {
     if (input.totalRuns >= input.target) {
@@ -184,14 +231,16 @@ export function computeInningsFactsAndHighlights(
     } else if (input.totalRuns === input.target - 1) {
       outcomeSentence = `${input.battingTeamName} finished on ${input.totalRuns}/${input.wickets} in ${overs} overs, tying the match against ${input.bowlingTeamName}.`;
     } else {
-      const shortBy = input.target - 1 - input.totalRuns;
-      outcomeSentence = `${input.battingTeamName} posted ${input.totalRuns}/${input.wickets} in ${overs} overs, finishing ${plural(shortBy, 'run')} short of ${input.target}.`;
+      losingMargin = Math.max(0, input.target - 1 - input.totalRuns);
+      targetShortfall = Math.max(0, input.target - input.totalRuns);
+      outcomeSentence = `${input.battingTeamName} finished on ${input.totalRuns}/${input.wickets} in ${overs} overs, losing by ${plural(losingMargin, 'run')} (target ${input.target}).`;
     }
   } else if (input.wickets >= 10) {
     outcomeSentence = `${input.battingTeamName} were bowled out for ${input.totalRuns} in ${overs} overs (RR ${runRate.toFixed(2)}).`;
   }
 
   const allowedNumbers = new Set<string>([
+    String(input.inningsNumber),
     String(input.totalRuns),
     String(input.wickets),
     overs,
@@ -203,7 +252,8 @@ export function computeInningsFactsAndHighlights(
   ]);
   if (input.target !== null) {
     allowedNumbers.add(String(input.target));
-    allowedNumbers.add(String(Math.max(0, input.target - 1 - input.totalRuns)));
+    if (losingMargin !== null) allowedNumbers.add(String(losingMargin));
+    if (targetShortfall !== null) allowedNumbers.add(String(targetShortfall));
     allowedNumbers.add(String(Math.max(0, 10 - input.wickets)));
   }
 
@@ -218,6 +268,8 @@ export function computeInningsFactsAndHighlights(
     totalFours,
     totalSixes,
     totalExtras,
+    losingMargin,
+    targetShortfall,
     topBatterLabel,
     bestBowlerLabel,
     bestOverLabel,
@@ -286,7 +338,24 @@ export function validateInningsSummaryProse(
     return { valid: false, reason: 'Claims match tie when score is not tied' };
   }
 
-  // Reject uninvolved capitalized two-word names (e.g. invented players).
+  // Semantic check: never allow swapping losing margin vs target shortfall.
+  if (facts.losingMargin !== null && facts.targetShortfall !== null) {
+    const loseMatch = trimmed.match(/\blosing by\s+(\d+)\s+runs?\b/i);
+    if (loseMatch && Number(loseMatch[1]) !== facts.losingMargin) {
+      return { valid: false, reason: 'LOSE_MARGIN_MISMATCH' };
+    }
+    const shortOfTargetMatch = trimmed.match(/\b(\d+)\s+runs?\s+short\s+of\s+(?:the\s+target\s+)?(\d+)\b/i);
+    if (shortOfTargetMatch) {
+      const claimedShortfall = Number(shortOfTargetMatch[1]);
+      const claimedRef = Number(shortOfTargetMatch[2]);
+      if (facts.target !== null && claimedRef === facts.target && claimedShortfall !== facts.targetShortfall) {
+        return { valid: false, reason: 'TARGET_SHORTFALL_MISMATCH' };
+      }
+    }
+  }
+
+  // Reject uninvolved capitalized two-word names (e.g. invented players),
+  // while permitting common capitalized cricket terminology.
   const allowedEntities = new Set<string>([
     facts.battingTeamName.toLowerCase(),
     facts.bowlingTeamName.toLowerCase(),
@@ -294,8 +363,8 @@ export function validateInningsSummaryProse(
   ]);
   for (const match of trimmed.matchAll(/\b([A-Z][a-z]+ [A-Z][a-z]+)\b/g)) {
     const candidate = match[1].toLowerCase();
-    if (!allowedEntities.has(candidate)) {
-      return { valid: false, reason: `Unverified name or entity: ${match[1]}` };
+    if (!allowedEntities.has(candidate) && !ALLOWED_CRICKET_PHRASES.has(candidate)) {
+      return { valid: false, reason: 'UNVERIFIED_ENTITY' };
     }
   }
 
@@ -387,8 +456,16 @@ export class BudgetedAiSummaryGenerator implements InningsSummaryGenerator {
     }
 
     const claimKey = `innings_summary:${input.inningsId}`;
+    const startMs = Date.now();
     const reservation = await this.budget.tryReserveForClaim(claimKey, this.estimatedNeuronsPerCall);
     if (!reservation.allowed) {
+      logSummaryDiagnostic({
+        provider: this.client.name,
+        stage: 'budget_denied',
+        outcome: 'fallback',
+        code: reservation.reason ?? 'budget_exhausted',
+        elapsedMs: Date.now() - startMs,
+      });
       return fallback;
     }
 
@@ -402,19 +479,21 @@ export class BudgetedAiSummaryGenerator implements InningsSummaryGenerator {
           {
             role: 'system',
             content:
-              'Write ONE concise, neutral English cricket innings summary sentence using ONLY the provided facts JSON. Do not invent any player name, stat, milestone, or number not in the facts. Return JSON: {"summary":"..."}.',
+              'Write ONE concise, neutral English cricket innings summary sentence using ONLY the provided facts JSON. Return ONLY valid JSON: {"summary":"..."}. Never invent player names, statistics, or numbers. Use losingMargin for "losing by X runs" and targetShortfall for "X runs short of target".',
           },
           {
             role: 'user',
             content: JSON.stringify({
               battingTeam: input.battingTeamName,
               bowlingTeam: input.bowlingTeamName,
-              innings: input.inningsNumber,
+              inningsNumber: input.inningsNumber,
               runs: input.totalRuns,
               wickets: input.wickets,
               overs: facts.overs,
               runRate: facts.runRate.toFixed(2),
               target: input.target,
+              ...(facts.losingMargin !== null ? { losingMargin: facts.losingMargin } : {}),
+              ...(facts.targetShortfall !== null ? { targetShortfall: facts.targetShortfall } : {}),
               fours: facts.totalFours,
               sixes: facts.totalSixes,
               extras: facts.totalExtras,
@@ -422,19 +501,59 @@ export class BudgetedAiSummaryGenerator implements InningsSummaryGenerator {
           },
         ],
       });
-      const parsed = aiSummaryOutputSchema.safeParse(JSON.parse(response.content));
+
+      const cleanedJson = stripOptionalJsonFence(response.content);
+      let rawParsed: unknown;
+      try {
+        rawParsed = JSON.parse(cleanedJson);
+      } catch {
+        logSummaryDiagnostic({
+          provider: response.provider,
+          stage: 'parse_json',
+          outcome: 'fallback',
+          code: 'MALFORMED_JSON',
+          elapsedMs: Date.now() - startMs,
+        });
+        await reservation.markClaimFailed();
+        return fallback;
+      }
+
+      const parsed = aiSummaryOutputSchema.safeParse(rawParsed);
       if (!parsed.success) {
+        logSummaryDiagnostic({
+          provider: response.provider,
+          stage: 'parse_schema',
+          outcome: 'fallback',
+          code: 'SCHEMA_MISMATCH',
+          elapsedMs: Date.now() - startMs,
+        });
         // Keep conservative reservation — upstream inference already ran.
         await reservation.markClaimFailed();
         return fallback;
       }
+
       const check = validateInningsSummaryProse(parsed.data.summary, facts);
       if (!check.valid) {
+        logSummaryDiagnostic({
+          provider: response.provider,
+          stage: 'validate_grounding',
+          outcome: 'fallback',
+          code: check.reason ?? 'GROUNDING_REJECTED',
+          elapsedMs: Date.now() - startMs,
+        });
         await reservation.markClaimFailed();
         return fallback;
       }
+
       await reservation.reconcile(this.estimatedNeuronsPerCall);
       await reservation.markClaimCompleted();
+      logSummaryDiagnostic({
+        provider: response.provider,
+        stage: 'ok',
+        outcome: 'success',
+        code: 'OK',
+        elapsedMs: Date.now() - startMs,
+      });
       return {
         summary: parsed.data.summary,
         provider: `${response.provider}:${response.model}`,
@@ -442,9 +561,28 @@ export class BudgetedAiSummaryGenerator implements InningsSummaryGenerator {
         isAiGenerated: true,
       };
     } catch (error) {
-      if (error instanceof AiProviderError && error.code === 'OVERLOADED') {
-        await this.budget.recordRateLimitBackoff();
-        await reservation.release();
+      if (error instanceof AiProviderError) {
+        const isTimeout = error.code === 'TIMEOUT' || error.code === 'ABORTED';
+        logSummaryDiagnostic({
+          provider: error.provider,
+          stage: isTimeout ? 'timeout' : 'provider_error',
+          outcome: 'fallback',
+          code: error.code,
+          httpStatus: error.statusCode,
+          elapsedMs: Date.now() - startMs,
+        });
+        if (error.code === 'OVERLOADED') {
+          await this.budget.recordRateLimitBackoff();
+          await reservation.release();
+        }
+      } else {
+        logSummaryDiagnostic({
+          provider: this.client.name,
+          stage: 'provider_error',
+          outcome: 'fallback',
+          code: 'UNEXPECTED_ERROR',
+          elapsedMs: Date.now() - startMs,
+        });
       }
       // On timeout / ambiguous failure, keep conservative reservation to avoid overspending.
       await reservation.markClaimFailed();
