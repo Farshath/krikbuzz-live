@@ -4,6 +4,7 @@ import type {
   ChatMessage,
   CommentaryResponse,
   FullScorecard,
+  InningsSummaryResponse,
   LeaderboardCategory,
   LeaderboardResponse,
   MyParticipationResponse,
@@ -120,6 +121,17 @@ export async function askMatchQuestion(
 export async function fetchMyParticipation(matchId: string): Promise<MyParticipationResponse> {
   const response = await apiClient.get<MyParticipationResponse>(
     `/matches/${encodeURIComponent(matchId)}/participation/me`,
+  );
+  return response.data;
+}
+
+export async function fetchInningsSummaries(
+  matchId: string,
+  limit = 6,
+): Promise<InningsSummaryResponse> {
+  const response = await apiClient.get<InningsSummaryResponse>(
+    `/matches/${encodeURIComponent(matchId)}/summaries`,
+    { params: { limit } },
   );
   return response.data;
 }

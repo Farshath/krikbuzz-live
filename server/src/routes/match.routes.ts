@@ -12,6 +12,7 @@ import { RollingChatRateLimiter } from '../middleware/chatRateLimit.middleware';
 import { requireRole } from '../middleware/role.middleware';
 import { createAuthService, type AuthService } from '../services/auth.service';
 import { createChatService, type ChatService } from '../services/chat.service';
+import { InningsSummaryService } from '../services/inningsSummary.service';
 import { createLeaderboardService, type LeaderboardService } from '../services/leaderboard.service';
 import { createPredictionService, type PredictionService } from '../services/prediction.service';
 import { createSimulatorService, type SimulatorService } from '../services/simulator.service';
@@ -94,6 +95,25 @@ export function createMatchRouter(options: MatchRouterOptions = {}): Router {
     '/:id/commentary',
     (req, res, next) => void commentaryController.listByMatch(req, res, next),
   );
+
+  // G2 AI / Factual innings summaries with three highlights.
+  const inningsSummaryService = new InningsSummaryService();
+  router.get('/:id/summaries', async (req, res, next) => {
+    try {
+      const rawId = req.params.id;
+      const matchId = typeof rawId === 'string' ? rawId.trim() : '';
+      if (!matchId || matchId.length > 64) {
+        res.status(400).json({ error: 'Invalid match ID' });
+        return;
+      }
+      const rawLimit = Number(req.query.limit ?? 6);
+      const limit = Number.isFinite(rawLimit) ? Math.min(20, Math.max(1, Math.floor(rawLimit))) : 6;
+      const items = await inningsSummaryService.listByMatch(matchId, limit);
+      res.status(200).json({ matchId, items });
+    } catch (error) {
+      next(error);
+    }
+  });
 
   // Official M6 grounded Ask the Match AI endpoint (public so evaluation works cleanly).
   router.post(

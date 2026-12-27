@@ -4,6 +4,7 @@ import type {
   BallEvent,
   ChatMessageEvent,
   CommentaryEvent,
+  InningsSummaryEvent,
   LeaderboardUpdateEvent,
   MatchSocketStatus,
   ScoreboardSnapshot,
@@ -30,6 +31,7 @@ export interface MatchSocketState {
   latestLeaderboard: LeaderboardUpdateEvent | null;
   latestChatMessage: ChatMessageEvent | null;
   latestCommentary: CommentaryEvent | null;
+  latestInningsSummary: InningsSummaryEvent | null;
   disconnectManually: () => void;
   reconnectManually: () => void;
   simulateDrop: () => void;
@@ -207,6 +209,7 @@ export function useMatchSocket(matchId: string): MatchSocketState {
   const [latestLeaderboard, setLatestLeaderboard] = useState<LeaderboardUpdateEvent | null>(null);
   const [latestChatMessage, setLatestChatMessage] = useState<ChatMessageEvent | null>(null);
   const [latestCommentary, setLatestCommentary] = useState<CommentaryEvent | null>(null);
+  const [latestInningsSummary, setLatestInningsSummary] = useState<InningsSummaryEvent | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const socketRef = useRef<WebSocket | null>(null);
@@ -290,6 +293,7 @@ export function useMatchSocket(matchId: string): MatchSocketState {
           | LeaderboardUpdateEvent
           | ChatMessageEvent
           | CommentaryEvent
+          | InningsSummaryEvent
           | { type?: string; error?: string; latestSeq?: number; replayedCount?: number };
         try {
           parsed = JSON.parse(String(event.data)) as BallEvent;
@@ -299,6 +303,11 @@ export function useMatchSocket(matchId: string): MatchSocketState {
 
         if (parsed.type === 'commentary') {
           setLatestCommentary(parsed as CommentaryEvent);
+          return;
+        }
+
+        if (parsed.type === 'innings_summary') {
+          setLatestInningsSummary(parsed as InningsSummaryEvent);
           return;
         }
 
@@ -510,6 +519,7 @@ export function useMatchSocket(matchId: string): MatchSocketState {
     latestLeaderboard,
     latestChatMessage,
     latestCommentary,
+    latestInningsSummary,
     disconnectManually,
     reconnectManually,
     simulateDrop,

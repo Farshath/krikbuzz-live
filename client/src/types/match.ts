@@ -290,6 +290,40 @@ export interface AskMatchResponse {
   supported: boolean;
 }
 
+export type InningsSummarySource = 'ai_fresh' | 'fallback';
+
+export interface InningsSummaryItem {
+  id: string;
+  matchId: string;
+  cycleNumber: number;
+  inningsNumber: number;
+  battingTeamName: string;
+  bowlingTeamName: string;
+  totalRuns: number;
+  wickets: number;
+  overs: string;
+  target: number | null;
+  summary: string;
+  highlights: [string, string, string];
+  provider: string;
+  source: InningsSummarySource;
+  isAiGenerated: boolean;
+  createdAt: string;
+}
+
+export interface InningsSummaryResponse {
+  matchId: string;
+  items: InningsSummaryItem[];
+}
+
+export interface InningsSummaryEvent {
+  type: 'innings_summary';
+  matchId: string;
+  cycleNumber: number;
+  inningsNumber: number;
+  summary: InningsSummaryItem;
+}
+
 export interface LeaderboardUpdateEvent extends LeaderboardResponse {
   type: 'leaderboard_update';
 }

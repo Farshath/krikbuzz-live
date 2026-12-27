@@ -4,6 +4,7 @@ import { disconnectDatabase } from './config/database';
 import { env } from './config/env';
 import { isOllamaConfigured, logAiStartupDiagnostics, warmupOllamaModel } from './services/ai/ai.client';
 import { CommentaryWorker } from './services/commentary.service';
+import { InningsSummaryService } from './services/inningsSummary.service';
 import { createPredictionService } from './services/prediction.service';
 import { createSimulatorService } from './services/simulator.service';
 import { matchEventPublisher } from './simulator/matchEvents';
@@ -26,6 +27,9 @@ const app = createApp();
 const server = http.createServer(app);
 const wsHub = attachWebSocketServer(server);
 const predictionService = createPredictionService();
+const inningsSummaryService = new InningsSummaryService({
+  getActiveViewerCount: () => wsHub.getStats().totalConnections,
+});
 
 // Clean up any stale commentary worker across hot reloads.
 if (globalForScheduler.__krikbuzzCommentaryUnsub) {
@@ -73,6 +77,19 @@ globalForScheduler.__krikbuzzPredictionUnsub = matchEventPublisher.subscribe((ev
       .catch((err) => {
         console.error(
           '[predictions] Failed to finalize innings predictions:',
+          err instanceof Error ? err.message : 'Unknown error',
+        );
+      });
+    // Non-blocking async summary generation after delivery commit.
+    void inningsSummaryService
+      .generateForCompletedInnings({
+        matchId: event.matchId,
+        cycleNumber: event.cycleNumber,
+        inningsNumber: event.innings,
+      })
+      .catch((err) => {
+        console.error(
+          '[innings-summary] Failed to generate summary:',
           err instanceof Error ? err.message : 'Unknown error',
         );
       });

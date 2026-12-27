@@ -1,15 +1,17 @@
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useState } from 'react';
-import type { FullScorecard } from '../../types/match';
+import type { FullScorecard, InningsSummaryItem } from '../../types/match';
 import { formatDismissalLabel } from '../../utils/cricketFormatters';
 import { BattingCard } from './BattingCard';
 import { BowlingCard } from './BowlingCard';
+import { InningsSummaryCard } from './InningsSummaryCard';
 
 interface ScorecardProps {
   scorecard: FullScorecard | null;
+  inningsSummaries?: InningsSummaryItem[];
 }
 
-export function Scorecard({ scorecard }: ScorecardProps) {
+export function Scorecard({ scorecard, inningsSummaries = [] }: ScorecardProps) {
   const [expandedMap, setExpandedMap] = useState<Record<number, boolean>>({ 1: true, 2: true });
 
   if (!scorecard) {
@@ -24,6 +26,9 @@ export function Scorecard({ scorecard }: ScorecardProps) {
     <div className="space-y-4">
       {scorecard.innings.map((inn) => {
         const isOpen = expandedMap[inn.inningsNumber] ?? true;
+        const matchingSummary = inningsSummaries.find(
+          (s) => s.cycleNumber === scorecard.cycleNumber && s.inningsNumber === inn.inningsNumber,
+        );
 
         return (
           <div
@@ -81,6 +86,7 @@ export function Scorecard({ scorecard }: ScorecardProps) {
                   </p>
                 ) : (
                   <>
+                    {matchingSummary ? <InningsSummaryCard summary={matchingSummary} /> : null}
                     <BattingCard
                       title="Batting"
                       batters={inn.batters}

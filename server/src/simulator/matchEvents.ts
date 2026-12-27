@@ -84,6 +84,35 @@ export interface CommentaryEvent {
   commentary: CommentaryPayloadEvent;
 }
 
+export type InningsSummarySource = 'ai_fresh' | 'fallback';
+
+export interface InningsSummaryPayload {
+  id: string;
+  matchId: string;
+  cycleNumber: number;
+  inningsNumber: number;
+  battingTeamName: string;
+  bowlingTeamName: string;
+  totalRuns: number;
+  wickets: number;
+  overs: string;
+  target: number | null;
+  summary: string;
+  highlights: [string, string, string];
+  provider: string;
+  source: InningsSummarySource;
+  isAiGenerated: boolean;
+  createdAt: string;
+}
+
+export interface InningsSummaryEvent {
+  type: 'innings_summary';
+  matchId: string;
+  cycleNumber: number;
+  inningsNumber: number;
+  summary: InningsSummaryPayload;
+}
+
 export type MatchDomainEvent =
   | BallEventDTO
   | MatchStartEvent
@@ -91,7 +120,8 @@ export type MatchDomainEvent =
   | MatchEndEvent
   | LeaderboardUpdateEvent
   | ChatMessageEvent
-  | CommentaryEvent;
+  | CommentaryEvent
+  | InningsSummaryEvent;
 
 export type MatchEventListener = (event: MatchDomainEvent) => void;
 

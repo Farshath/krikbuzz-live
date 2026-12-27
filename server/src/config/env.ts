@@ -55,6 +55,8 @@ const envSchema = z.object({
   AI_COMMENTARY_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(6_000),
   AI_COMMENTARY_MAX_CONCURRENT: z.coerce.number().int().min(1).max(8).default(1),
   AI_COMMENTARY_QUEUE_SIZE: z.coerce.number().int().min(1).max(64).default(20),
+  AI_SUMMARY_ENABLED: z.enum(['true', 'false']).default('false'),
+  AI_SUMMARY_DAILY_NEURON_BUDGET: z.coerce.number().int().min(0).max(10_000).default(500),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);
@@ -151,6 +153,8 @@ export const env = {
   aiCommentaryTimeoutMs: parsedEnv.data.AI_COMMENTARY_TIMEOUT_MS,
   aiCommentaryMaxConcurrent: parsedEnv.data.AI_COMMENTARY_MAX_CONCURRENT,
   aiCommentaryQueueSize: parsedEnv.data.AI_COMMENTARY_QUEUE_SIZE,
+  aiSummaryEnabled: parsedEnv.data.AI_SUMMARY_ENABLED === 'true',
+  aiSummaryDailyNeuronBudget: parsedEnv.data.AI_SUMMARY_DAILY_NEURON_BUDGET,
 } as const;
 
 export interface JwtConfig {

@@ -8,6 +8,7 @@ import { BowlingCard } from '../components/dashboard/BowlingCard';
 import { CurrentOver } from '../components/dashboard/CurrentOver';
 import { DeliveryFeed } from '../components/dashboard/DeliveryFeed';
 import { FanChatPanel } from '../components/dashboard/FanChatPanel';
+import { InningsSummaryCard } from '../components/dashboard/InningsSummaryCard';
 import { LeaderboardTab } from '../components/dashboard/LeaderboardTab';
 import { LiveScoreboard } from '../components/dashboard/LiveScoreboard';
 import { MatchInfo } from '../components/dashboard/MatchInfo';
@@ -39,6 +40,7 @@ export function MatchDashboardPage() {
     commentaryBySeq,
     latestLeaderboard,
     latestChatMessage,
+    inningsSummaries,
     isOffline,
     isShowingOfflineSnapshot,
     offlineSavedAt,
@@ -156,6 +158,21 @@ export function MatchDashboardPage() {
 
       <MatchTabs activeTab={activeTab} onChange={setActiveTab} />
 
+      {(() => {
+        const featuredSummary =
+          inningsSummaries.find(
+            (s) => s.cycleNumber === snapshot.cycleNumber && s.inningsNumber === 1,
+          ) ?? inningsSummaries[0];
+        if (!featuredSummary || activeTab !== 'live') return null;
+        return (
+          <InningsSummaryCard
+            summary={featuredSummary}
+            isPreviousCycle={featuredSummary.cycleNumber !== snapshot.cycleNumber}
+            defaultExpanded={snapshot.inningsNumber === 2 && featuredSummary.cycleNumber === snapshot.cycleNumber}
+          />
+        );
+      })()}
+
       {activeTab === 'live' ? (
         <div
           id="panel-live"
@@ -202,7 +219,7 @@ export function MatchDashboardPage() {
 
       {activeTab === 'scorecard' ? (
         <div id="panel-scorecard" role="tabpanel" aria-labelledby="tab-scorecard" className="scroll-mt-28">
-          <Scorecard scorecard={scorecard} />
+          <Scorecard scorecard={scorecard} inningsSummaries={inningsSummaries} />
         </div>
       ) : null}
 

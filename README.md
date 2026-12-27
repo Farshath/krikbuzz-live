@@ -249,7 +249,15 @@ A multi-stage `Dockerfile` and `.dockerignore` are also provided at the reposito
 - **Proxy configuration (`TRUST_PROXY`):** Render emits `X-Forwarded-For`, triggering `ERR_ERL_UNEXPECTED_X_FORWARDED_FOR` when `TRUST_PROXY` is unset. Setting `TRUST_PROXY=1` on Render (and verifying hop count across two networks without logging raw IPs) resolves this cleanly without blindly trusting arbitrary forwarded headers.
 - **Database SSL warning:** `pg` logs a forward-compatibility warning when `sslmode=require` is used; switching Neon URLs to `sslmode=verify-full` preserves strict TLS verification and silences the warning.
 - **Dependency advisories:** `npm audit` reports transitive advisories inside `prisma@7` (`effect`, unused `mysql2`), `zod@3` (mitigated by `100kb` JSON limit and strict max-length schemas), and dev-only `vitest@3` (`tinypool`, `@vitest/mocker`). All fixes require breaking major upgrades (`prisma@8`, `zod@4`, `vitest@5`) and are intentionally deferred post-submission.
-- **Optional features not implemented:** Redis multi-instance WebSocket scaling, AI innings summaries, and wicket push notifications.
+- **Optional features not implemented:** Redis multi-instance WebSocket scaling and wicket push notifications.
+
+---
+
+## AI Innings Summary with Three Highlights (Phase 11E)
+
+- **Automatic post-commit generation:** When either innings completes, `InningsSummaryService` computes deterministic batting, bowling, and highest-scoring over highlights from authoritative stored `balls` rows (handling tied top scorers, wicketless innings, short innings, chases, all-outs, and match ties) and persists **at most one summary per innings** inside the existing `innings_summaries` table (`inningsId @unique`, zero schema migration).
+- **Real-time & REST delivery:** Broadcasts a separate `innings_summary` WebSocket event (never altering ball `seq` or replay) and exposes public `GET /api/matches/:id/summaries`.
+- **Budget & honest fallback:** `AI_SUMMARY_ENABLED` defaults to `false` on Cloudflare free-tier production without a durable `AI_BUDGET_STATE_PATH`, serving a crisp deterministic **`Factual Summary`** (`isAiGenerated: false`). When enabled with active viewers and available budget (`AI_SUMMARY_DAILY_NEURON_BUDGET=500`, `~29` neurons/summary on Llama 3.3 70B), makes a single bounded AI request per innings, validates every number against authoritative facts, and labels genuine prose **`AI Summary`**.
 
 ---
 

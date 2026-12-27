@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchFullScorecard, fetchMatchCommentary } from '../services/match.service';
+import {
+  fetchFullScorecard,
+  fetchInningsSummaries,
+  fetchMatchCommentary,
+} from '../services/match.service';
 import type {
   BallEvent,
   ChatMessageEvent,
   CommentaryItem,
   ConnectionUiStatus,
   FullScorecard,
+  InningsSummaryItem,
   LeaderboardUpdateEvent,
   ScoreboardSnapshot,
 } from '../types/match';
@@ -39,6 +44,7 @@ export interface MatchDashboardState {
   commentaryBySeq: Record<number, CommentaryItem>;
   latestLeaderboard: LeaderboardUpdateEvent | null;
   latestChatMessage: ChatMessageEvent | null;
+  inningsSummaries: InningsSummaryItem[];
   isOffline: boolean;
   isShowingOfflineSnapshot: boolean;
   offlineSavedAt: string | null;
@@ -62,6 +68,7 @@ export function useMatchDashboard(matchId: string): MatchDashboardState {
   const [scoreBumpKey, setScoreBumpKey] = useState(0);
   const [latestBallSeq, setLatestBallSeq] = useState<number | null>(null);
   const [commentaryBySeq, setCommentaryBySeq] = useState<Record<number, CommentaryItem>>({});
+  const [inningsSummaries, setInningsSummaries] = useState<InningsSummaryItem[]>([]);
   const [isOffline, setIsOffline] = useState<boolean>(
     () => typeof navigator !== 'undefined' && navigator.onLine === false,
   );
@@ -430,6 +437,35 @@ export function useMatchDashboard(matchId: string): MatchDashboardState {
   const displaySnapshot = activeSnapshot ?? (isOffline ? offlineRecord?.snapshot ?? null : null);
   const displayScorecard = scorecard ?? (isOffline ? offlineRecord?.scorecard ?? null : null);
 
+  // Hydrate completed innings summaries once on mount / match switch.
+  useEffect(() => {
+    let active = true;
+    void fetchInningsSummaries(matchId, 6)
+      .then((res) => {
+        if (active && Array.isArray(res.items)) {
+          setInningsSummaries(res.items);
+        }
+      })
+      .catch(() => {
+        // Summaries are progressive enhancement; keep dashboard functional if unavailable.
+      });
+    return () => {
+      active = false;
+    };
+  }, [matchId]);
+
+  // Merge live WebSocket innings_summary events cleanly without duplicates.
+  useEffect(() => {
+    const incoming = socket.latestInningsSummary?.summary;
+    if (!incoming || incoming.matchId !== matchId) return;
+    setInningsSummaries((prev) => {
+      const filtered = prev.filter((item) => item.id !== incoming.id);
+      return [incoming, ...filtered]
+        .sort((a, b) => b.cycleNumber - a.cycleNumber || b.inningsNumber - a.inningsNumber)
+        .slice(0, 6);
+    });
+  }, [socket.latestInningsSummary, matchId]);
+
   return {
     connectionStatus: isOffline ? 'OFFLINE' : connectionStatus,
     snapshot: displaySnapshot,
@@ -449,6 +485,7 @@ export function useMatchDashboard(matchId: string): MatchDashboardState {
     commentaryBySeq,
     latestLeaderboard: socket.latestLeaderboard,
     latestChatMessage: socket.latestChatMessage,
+    inningsSummaries,
     isOffline,
     isShowingOfflineSnapshot: Boolean(isShowingOfflineSnapshot || (isOffline && displaySnapshot)),
     offlineSavedAt: offlineRecord?.savedAt ?? null,

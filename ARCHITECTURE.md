@@ -509,3 +509,9 @@ flowchart LR
 
 - **Zero-dependency client-side integration:** `client/src/utils/voiceSpeech.ts` (feature detection, cricket pronunciation formatter, error mapping, offline over guard) + `client/src/hooks/useVoiceAsk.ts` (explicit-click `SpeechRecognition`/`webkitSpeechRecognition` in `en-IN`, `speechSynthesis` playback with overlap prevention and unmount cleanup) wired into `AskMatchPanel.tsx`.
 - **Reuses existing AI endpoint:** Submits editable transcripts directly to `POST /api/matches/:id/ask` — zero backend changes, zero audio uploads, zero service worker caching of transcripts or answers.
+
+## AI Innings Summary Architecture (Phase 11E)
+
+- **Zero-migration persistence:** Reuses existing `InningsSummary` (`innings_summaries`, `inningsId @unique`). Stores `{ items: [h1, h2, h3], provider, source, isAiGenerated }` in `highlights` JSON.
+- **Post-commit async pipeline:** Triggered via `matchEventPublisher` on `innings_end` in `server.ts`. Computes 3 distinct deterministic highlights from stored `balls`, optionally calls `BoundedAiClient` **once** per eligible innings (active viewers `> 0`, durable `DailyCommentaryBudget` check, strict numeric validation via `validateInningsSummaryProse`), and falls back honestly to `Factual Summary`.
+- **Delivery:** Emits `{ type: "innings_summary", matchId, cycleNumber, inningsNumber, summary }` on WebSockets and exposes `GET /api/matches/:id/summaries`. Displayed in `InningsSummaryCard.tsx` on both the Live tab (featured completed/previous-cycle summary) and Scorecard tab.
