@@ -515,4 +515,10 @@ flowchart LR
 - **Zero-migration persistence:** Reuses existing `InningsSummary` (`innings_summaries`, `inningsId @unique`). Stores `{ items: [h1, h2, h3], provider, source, isAiGenerated }` in `highlights` JSON.
 - **Post-commit async pipeline:** Triggered via `matchEventPublisher` on `innings_end` in `server.ts`. Computes 3 distinct deterministic highlights from stored `balls`, optionally calls `BoundedAiClient` **once** per eligible innings (active viewers `> 0`, durable PostgreSQL `DurablePostgresAiBudget` with `ai_daily_budgets` + `ai_inference_claims` — never holding a DB transaction open during AI calls, strict numeric/outcome/entity validation via `validateInningsSummaryProse`), and falls back honestly to `Factual Summary`.
 - **Additive migration required before enabling cloud AI summaries:** `server/prisma/migrations/20261227173800_add_ai_daily_budgets/migration.sql` (not yet applied to production). Safe rollback: set `AI_SUMMARY_ENABLED=false` without dropping tables or deleting historical summaries.
+
+## Wicket Web Push Notifications Architecture (Phase 11F)
+
+- **Additive schema (not yet applied):** `PushSubscription` (`push_subscriptions`, unique `endpoint`, `userId`/`matchId` indexes) via `server/prisma/migrations/20261227181800_add_push_subscriptions/migration.sql`.
+- **Async post-commit fan-out:** `matchEventPublisher` invokes `PushNotificationService.notifyWicket()` asynchronously on committed wickets (supporting non-striker run-outs via `dismissedPlayer`), guarded by per-`seq` dedup, configurable cooldown (`60000ms`), bounded concurrency (`5`), short TTL (`60s`), and HTTP `404`/`410` cleanup.
+- **Service Worker `v5`:** Reuses `client/public/sw.js` with `push` and `notificationclick` handlers while keeping offline scorecard caching and strict `/push` cache exclusion intact.
 - **Delivery:** Emits `{ type: "innings_summary", matchId, cycleNumber, inningsNumber, summary }` on WebSockets and exposes `GET /api/matches/:id/summaries`. Displayed in `InningsSummaryCard.tsx` on both the Live tab (featured completed/previous-cycle summary) and Scorecard tab.

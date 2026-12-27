@@ -79,7 +79,7 @@ export function isSensitiveApiPath(pathname: string): boolean {
     pathname.startsWith('/api/auth') ||
     pathname.startsWith('/api/admin') ||
     pathname.startsWith('/ws') ||
-    /^\/api\/matches\/[^/]+\/(chat|ask|predictions|participation|simulate)/.test(pathname)
+    /^\/api\/matches\/[^/]+\/(chat|ask|predictions|participation|simulate|push)/.test(pathname)
   );
 }
 

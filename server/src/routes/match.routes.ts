@@ -15,6 +15,7 @@ import { createChatService, type ChatService } from '../services/chat.service';
 import { InningsSummaryService } from '../services/inningsSummary.service';
 import { createLeaderboardService, type LeaderboardService } from '../services/leaderboard.service';
 import { createPredictionService, type PredictionService } from '../services/prediction.service';
+import { PushNotificationService, pushSubscriptionSchema } from '../services/push.service';
 import { createSimulatorService, type SimulatorService } from '../services/simulator.service';
 
 export interface MatchRouterOptions extends MatchControllerDeps {
@@ -110,6 +111,71 @@ export function createMatchRouter(options: MatchRouterOptions = {}): Router {
       const limit = Number.isFinite(rawLimit) ? Math.min(20, Math.max(1, Math.floor(rawLimit))) : 6;
       const items = await inningsSummaryService.listByMatch(matchId, limit);
       res.status(200).json({ matchId, items });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Phase 11F — Wicket Web Push subscription management (VAPID).
+  const pushService = new PushNotificationService();
+  const pushRateLimiter = rateLimit({
+    windowMs: 60_000,
+    limit: 15,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many notification requests. Please wait a moment.' },
+  });
+  router.get('/:id/push/key', (_req, res) => {
+    res.status(200).json(pushService.getPublicConfig());
+  });
+  router.get('/:id/push/status', requireAuth, async (req, res, next) => {
+    try {
+      const matchId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+      const userId = req.user?.id;
+      if (!matchId || !userId) {
+        res.status(400).json({ error: 'Invalid request' });
+        return;
+      }
+      const status = await pushService.getStatus(userId, matchId);
+      res.status(200).json(status);
+    } catch (error) {
+      next(error);
+    }
+  });
+  router.post('/:id/push/subscribe', pushRateLimiter, requireAuth, async (req, res, next) => {
+    try {
+      const matchId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+      const userId = req.user?.id;
+      if (!matchId || matchId.length > 64 || !userId) {
+        res.status(400).json({ error: 'Invalid match ID' });
+        return;
+      }
+      const parsed = pushSubscriptionSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid push subscription payload' });
+        return;
+      }
+      const result = await pushService.subscribe(userId, matchId, parsed.data);
+      if (!result.subscribed) {
+        res.status(403).json({ error: 'This push subscription belongs to another account' });
+        return;
+      }
+      res.status(201).json(result);
+    } catch (error) {
+      next(error);
+    }
+  });
+  router.delete('/:id/push/subscribe', pushRateLimiter, requireAuth, async (req, res, next) => {
+    try {
+      const matchId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+      const userId = req.user?.id;
+      const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint.trim() : '';
+      if (!matchId || !userId || !endpoint) {
+        res.status(400).json({ error: 'Invalid unsubscribe request' });
+        return;
+      }
+      const result = await pushService.unsubscribe(userId, matchId, endpoint);
+      res.status(200).json(result);
     } catch (error) {
       next(error);
     }

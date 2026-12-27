@@ -1,11 +1,12 @@
 import http from 'node:http';
 import { createApp } from './app';
-import { disconnectDatabase } from './config/database';
+import { disconnectDatabase, getPrismaClient } from './config/database';
 import { env } from './config/env';
 import { isOllamaConfigured, logAiStartupDiagnostics, warmupOllamaModel } from './services/ai/ai.client';
 import { CommentaryWorker } from './services/commentary.service';
 import { InningsSummaryService } from './services/inningsSummary.service';
 import { createPredictionService } from './services/prediction.service';
+import { PushNotificationService } from './services/push.service';
 import { createSimulatorService } from './services/simulator.service';
 import { matchEventPublisher } from './simulator/matchEvents';
 import { SimulatorScheduler } from './simulator/simulatorScheduler';
@@ -29,6 +30,19 @@ const wsHub = attachWebSocketServer(server);
 const predictionService = createPredictionService();
 const inningsSummaryService = new InningsSummaryService({
   getActiveViewerCount: () => wsHub.getStats().totalConnections,
+});
+const pushNotificationService = new PushNotificationService({
+  async resolveBattingTeamName(ball) {
+    const prisma = getPrismaClient();
+    const inn = await prisma.innings.findFirst({
+      where: {
+        inningsNumber: ball.innings,
+        matchCycle: { matchId: ball.matchId, cycleNumber: ball.cycleNumber },
+      },
+      select: { battingTeam: { select: { name: true } } },
+    });
+    return inn?.battingTeam.name ?? null;
+  },
 });
 
 // Clean up any stale commentary worker across hot reloads.
@@ -61,6 +75,11 @@ if (globalForScheduler.__krikbuzzPredictionUnsub) {
   globalForScheduler.__krikbuzzPredictionUnsub();
 }
 globalForScheduler.__krikbuzzPredictionUnsub = matchEventPublisher.subscribe((event) => {
+  if (event.type === 'ball' && event.isWicket) {
+    void pushNotificationService.notifyWicket(event).catch(() => {
+      // Never log subscription endpoints or keys; push errors never affect simulator.
+    });
+  }
   if (event.type === 'ball' && event.isLegal && event.scoreAfter.legalBalls > 0 && event.scoreAfter.legalBalls % 6 === 0) {
     const completedOver = event.scoreAfter.legalBalls / 6;
     void predictionService

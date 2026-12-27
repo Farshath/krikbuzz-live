@@ -452,3 +452,22 @@ model AiInferenceClaim {
   @@index([feature, createdAt])
   @@map("ai_inference_claims")
 }
+
+// ---------------------------------------------------------------------------
+// Phase 11F — Wicket Web Push Subscriptions (VAPID)
+// ---------------------------------------------------------------------------
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  matchId   String
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([matchId])
+  @@index([userId, matchId])
+  @@map("push_subscriptions")
+}

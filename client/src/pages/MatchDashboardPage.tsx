@@ -15,6 +15,7 @@ import { MatchInfo } from '../components/dashboard/MatchInfo';
 import { MatchStats } from '../components/dashboard/MatchStats';
 import { MatchTabs, type MatchTabId } from '../components/dashboard/MatchTabs';
 import { Scorecard } from '../components/dashboard/Scorecard';
+import { WicketAlertButton } from '../components/dashboard/WicketAlertButton';
 import { useMatchDashboard } from '../hooks/useMatchDashboard';
 
 export function MatchDashboardPage() {
@@ -155,6 +156,10 @@ export function MatchDashboardPage() {
         currentCycle={snapshot.cycleNumber}
         isOffline={isOffline || isShowingOfflineSnapshot}
       />
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <WicketAlertButton matchId={matchId} />
+      </div>
 
       <MatchTabs activeTab={activeTab} onChange={setActiveTab} />
 

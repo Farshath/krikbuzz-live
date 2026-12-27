@@ -57,6 +57,11 @@ const envSchema = z.object({
   AI_COMMENTARY_QUEUE_SIZE: z.coerce.number().int().min(1).max(64).default(20),
   AI_SUMMARY_ENABLED: z.enum(['true', 'false']).default('false'),
   AI_SUMMARY_DAILY_NEURON_BUDGET: z.coerce.number().int().min(0).max(10_000).default(500),
+  PUSH_NOTIFICATIONS_ENABLED: z.enum(['true', 'false']).default('false'),
+  VAPID_PUBLIC_KEY: z.string().trim().optional(),
+  VAPID_PRIVATE_KEY: z.string().trim().optional(),
+  VAPID_SUBJECT: z.string().trim().optional(),
+  PUSH_NOTIFICATION_COOLDOWN_MS: z.coerce.number().int().min(0).max(600_000).default(60_000),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);
@@ -155,6 +160,11 @@ export const env = {
   aiCommentaryQueueSize: parsedEnv.data.AI_COMMENTARY_QUEUE_SIZE,
   aiSummaryEnabled: parsedEnv.data.AI_SUMMARY_ENABLED === 'true',
   aiSummaryDailyNeuronBudget: parsedEnv.data.AI_SUMMARY_DAILY_NEURON_BUDGET,
+  pushNotificationsEnabled: parsedEnv.data.PUSH_NOTIFICATIONS_ENABLED === 'true',
+  vapidPublicKey: parsedEnv.data.VAPID_PUBLIC_KEY ?? '',
+  vapidPrivateKey: parsedEnv.data.VAPID_PRIVATE_KEY ?? '',
+  vapidSubject: parsedEnv.data.VAPID_SUBJECT ?? '',
+  pushNotificationCooldownMs: parsedEnv.data.PUSH_NOTIFICATION_COOLDOWN_MS,
 } as const;
 
 export interface JwtConfig {

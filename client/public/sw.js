@@ -8,7 +8,7 @@
  *   GET /api/matches/:id/scoreboard + /scorecard snapshots.
  */
 
-const CACHE_VERSION = 'v4';
+const CACHE_VERSION = 'v5';
 const SHELL_CACHE = `krikbuzz-shell-${CACHE_VERSION}`;
 const ASSET_CACHE = `krikbuzz-assets-${CACHE_VERSION}`;
 const SCORECARD_CACHE = `krikbuzz-scorecard-${CACHE_VERSION}`;
@@ -43,7 +43,7 @@ function shouldNeverCache(pathname) {
     pathname.startsWith('/api/auth') ||
     pathname.startsWith('/api/admin') ||
     pathname.startsWith('/ws') ||
-    /^\/api\/matches\/[^/]+\/(chat|ask|predictions|participation|simulate)/.test(pathname)
+    /^\/api\/matches\/[^/]+\/(chat|ask|predictions|participation|simulate|push)/.test(pathname)
   );
 }
 
@@ -148,4 +148,50 @@ self.addEventListener('fetch', (event) => {
         }),
     );
   }
+});
+
+// Phase 11F — Wicket Web Push Notification handlers (safe against malformed payloads).
+self.addEventListener('push', (event) => {
+  if (!event.data) return;
+  let payload;
+  try {
+    payload = event.data.json();
+  } catch {
+    return;
+  }
+  if (!payload || typeof payload.title !== 'string' || typeof payload.body !== 'string') {
+    return;
+  }
+  const options = {
+    body: payload.body,
+    icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192.png',
+    tag: typeof payload.tag === 'string' ? payload.tag : 'krikbuzz-wicket',
+    renotify: false,
+    data: {
+      url: typeof payload.url === 'string' && payload.url.startsWith('/') ? payload.url : '/',
+    },
+  };
+  event.waitUntil(self.registration.showNotification(payload.title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl =
+    event.notification.data && typeof event.notification.data.url === 'string'
+      ? event.notification.data.url
+      : '/';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if ('focus' in client && client.url.includes(targetUrl)) {
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    }),
+  );
 });

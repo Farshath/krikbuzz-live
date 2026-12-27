@@ -249,7 +249,15 @@ A multi-stage `Dockerfile` and `.dockerignore` are also provided at the reposito
 - **Proxy configuration (`TRUST_PROXY`):** Render emits `X-Forwarded-For`, triggering `ERR_ERL_UNEXPECTED_X_FORWARDED_FOR` when `TRUST_PROXY` is unset. Setting `TRUST_PROXY=1` on Render (and verifying hop count across two networks without logging raw IPs) resolves this cleanly without blindly trusting arbitrary forwarded headers.
 - **Database SSL warning:** `pg` logs a forward-compatibility warning when `sslmode=require` is used; switching Neon URLs to `sslmode=verify-full` preserves strict TLS verification and silences the warning.
 - **Dependency advisories:** `npm audit` reports transitive advisories inside `prisma@7` (`effect`, unused `mysql2`), `zod@3` (mitigated by `100kb` JSON limit and strict max-length schemas), and dev-only `vitest@3` (`tinypool`, `@vitest/mocker`). All fixes require breaking major upgrades (`prisma@8`, `zod@4`, `vitest@5`) and are intentionally deferred post-submission.
-- **Optional features not implemented:** Redis multi-instance WebSocket scaling and wicket push notifications.
+- **Optional features not implemented:** Redis multi-instance WebSocket scaling.
+
+---
+
+## Wicket Web Push Notifications (Phase 11F)
+
+- **Standard Web Push (VAPID):** Uses `web-push` on the backend (`server/src/services/push.service.ts`), additive `push_subscriptions` table (`20261227181800_add_push_subscriptions`, **not yet applied to production**), and extends the existing Service Worker (`v5`) with `push` and `notificationclick` handlers.
+- **Security & abuse protection:** Subscription endpoints require authentication, strict Zod validation, trusted HTTPS push-provider allowlisting (SSRF defense), per-user ownership checks, rate limiting, bounded async concurrency, cooldown (`PUSH_NOTIFICATION_COOLDOWN_MS=60000`), and automatic HTTP `404`/`410` cleanup. Private VAPID keys and endpoints are never logged or cached.
+- **Configuration (disabled by default):** Generate keys locally via `npm.cmd run push:generate-vapid --workspace=server` and set `PUSH_NOTIFICATIONS_ENABLED=true`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` on the server after applying `npm run db:migrate`.
 
 ---
 
