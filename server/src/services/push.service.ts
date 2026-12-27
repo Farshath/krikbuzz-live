@@ -70,7 +70,7 @@ export interface PushRepository {
     auth: string;
   }): Promise<{ id: string } | null>;
   removeSubscription(input: { userId: string; matchId: string; endpoint: string }): Promise<boolean>;
-  hasSubscription(input: { userId: string; matchId: string }): Promise<boolean>;
+  hasSubscription(input: { userId: string; matchId: string; endpoint?: string }): Promise<boolean>;
   listByMatch(matchId: string): Promise<StoredPushSubscription[]>;
   deleteById(id: string): Promise<void>;
 }
@@ -104,10 +104,10 @@ export function createPrismaPushRepository(): PushRepository {
       return deleted.count > 0;
     },
 
-    async hasSubscription({ userId, matchId }) {
+    async hasSubscription({ userId, matchId, endpoint }) {
       const prisma = getPrismaClient();
       const row = await prisma.pushSubscription.findFirst({
-        where: { userId, matchId },
+        where: endpoint ? { userId, matchId, endpoint } : { userId, matchId },
         select: { id: true },
       });
       return row !== null;
@@ -261,9 +261,13 @@ export class PushNotificationService {
     return { removed };
   }
 
-  async getStatus(userId: string, matchId: string): Promise<{ enabled: boolean; subscribed: boolean }> {
+  async getStatus(
+    userId: string,
+    matchId: string,
+    endpoint?: string,
+  ): Promise<{ enabled: boolean; subscribed: boolean }> {
     if (!this.enabled) return { enabled: false, subscribed: false };
-    const subscribed = await this.repository.hasSubscription({ userId, matchId });
+    const subscribed = await this.repository.hasSubscription({ userId, matchId, endpoint });
     return { enabled: true, subscribed };
   }
 
@@ -344,6 +348,10 @@ export class PushNotificationService {
       () => worker(),
     );
     await Promise.all(workers);
+
+    console.log(
+      `[push] match=${ball.matchId} seq=${ball.seq} eligible=${subscriptions.length} sent=${sent} removed=${removed} failed=${failed}`,
+    );
 
     return { sent, removed, failed };
   }

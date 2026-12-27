@@ -64,8 +64,10 @@ function makeMemoryPushRepo() {
       rows.delete(existing.id);
       return true;
     },
-    async hasSubscription({ userId, matchId }) {
-      return [...rows.values()].some((r) => r.userId === userId && r.matchId === matchId);
+    async hasSubscription({ userId, matchId, endpoint }) {
+      return [...rows.values()].some(
+        (r) => r.userId === userId && r.matchId === matchId && (!endpoint || r.endpoint === endpoint),
+      );
     },
     async listByMatch(matchId) {
       return [...rows.values()].filter((r) => r.matchId === matchId);
@@ -264,6 +266,65 @@ describe('Phase 11F — Wicket Web Push Notifications', () => {
     expect(sw).toContain("addEventListener('notificationclick'");
     expect(sw).toContain('|push)');
     expect(sw).toContain('showNotification');
+  });
+
+  it('supports one user with two independent devices (laptop + mobile) for status, delivery, and unsubscribe', async () => {
+    const { repo, rows } = makeMemoryPushRepo();
+    const delivered: string[] = [];
+    const service = new PushNotificationService({
+      repository: repo,
+      sender: {
+        async send(sub) {
+          delivered.push(sub.endpoint);
+        },
+      },
+      resolveBattingTeamName: async () => 'Mumbai Titans',
+      enabled: true,
+      cooldownMs: 0,
+    });
+
+    const laptopEndpoint = 'https://fcm.googleapis.com/fcm/send/laptop-device-111';
+    const mobileEndpoint = 'https://fcm.googleapis.com/fcm/send/mobile-device-222';
+
+    // Subscribe laptop only.
+    await service.subscribe('user-1', 'demo', {
+      endpoint: laptopEndpoint,
+      keys: { p256dh: 'p256dh-laptop-11111111', auth: 'auth-laptop' },
+    });
+
+    // Device-specific status: laptop=true, mobile=false (same account!).
+    expect(await service.getStatus('user-1', 'demo', laptopEndpoint)).toEqual({
+      enabled: true,
+      subscribed: true,
+    });
+    expect(await service.getStatus('user-1', 'demo', mobileEndpoint)).toEqual({
+      enabled: true,
+      subscribed: false,
+    });
+
+    // Subscribe mobile too — must NOT overwrite laptop row.
+    await service.subscribe('user-1', 'demo', {
+      endpoint: mobileEndpoint,
+      keys: { p256dh: 'p256dh-mobile-22222222', auth: 'auth-mobile' },
+    });
+    expect(rows.size).toBe(2);
+
+    // Same wicket reaches BOTH devices.
+    const delivery = await service.notifyWicket(makeBall({ seq: 300 }));
+    expect(delivery).toEqual({ sent: 2, removed: 0, failed: 0 });
+    expect(delivered).toContain(laptopEndpoint);
+    expect(delivered).toContain(mobileEndpoint);
+
+    // Unsubscribing mobile preserves laptop subscription.
+    expect(await service.unsubscribe('user-1', 'demo', mobileEndpoint)).toEqual({ removed: true });
+    expect(await service.getStatus('user-1', 'demo', laptopEndpoint)).toEqual({
+      enabled: true,
+      subscribed: true,
+    });
+    expect(await service.getStatus('user-1', 'demo', mobileEndpoint)).toEqual({
+      enabled: true,
+      subscribed: false,
+    });
   });
 
   it('exposes real web-push named runtime functions without default-import interop failure', () => {

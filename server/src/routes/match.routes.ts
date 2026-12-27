@@ -142,6 +142,22 @@ export function createMatchRouter(options: MatchRouterOptions = {}): Router {
       next(error);
     }
   });
+  // Device-specific status check: endpoint is passed in POST body (never query string/logs).
+  router.post('/:id/push/status', pushRateLimiter, requireAuth, async (req, res, next) => {
+    try {
+      const matchId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+      const userId = req.user?.id;
+      const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint.trim() : '';
+      if (!matchId || !userId || !endpoint) {
+        res.status(400).json({ error: 'Invalid status request' });
+        return;
+      }
+      const status = await pushService.getStatus(userId, matchId, endpoint);
+      res.status(200).json(status);
+    } catch (error) {
+      next(error);
+    }
+  });
   router.post('/:id/push/subscribe', pushRateLimiter, requireAuth, async (req, res, next) => {
     try {
       const matchId = typeof req.params.id === 'string' ? req.params.id.trim() : '';

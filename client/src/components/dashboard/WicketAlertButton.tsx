@@ -53,23 +53,35 @@ export function WicketAlertButton({ matchId }: WicketAlertButtonProps) {
   }, [matchId]);
 
   useEffect(() => {
-    if (!isAuthenticated || !enabledOnServer) {
+    if (!isAuthenticated || !enabledOnServer || !isSupported) {
       setSubscribed(false);
       return;
     }
     let active = true;
-    void apiClient
-      .get<{ enabled: boolean; subscribed: boolean }>(
-        `/matches/${encodeURIComponent(matchId)}/push/status`,
-      )
-      .then((res) => {
+    // Check THIS browser/device's actual PushSubscription first so another device
+    // on the same account never falsely marks this device as subscribed.
+    void (async () => {
+      try {
+        const registration = await navigator.serviceWorker.ready;
+        const localSub = await registration.pushManager.getSubscription();
+        if (!active) return;
+        if (!localSub?.endpoint) {
+          setSubscribed(false);
+          return;
+        }
+        const res = await apiClient.post<{ enabled: boolean; subscribed: boolean }>(
+          `/matches/${encodeURIComponent(matchId)}/push/status`,
+          { endpoint: localSub.endpoint },
+        );
         if (active) setSubscribed(Boolean(res.data.subscribed));
-      })
-      .catch(() => undefined);
+      } catch {
+        if (active) setSubscribed(false);
+      }
+    })();
     return () => {
       active = false;
     };
-  }, [isAuthenticated, enabledOnServer, matchId]);
+  }, [isAuthenticated, enabledOnServer, isSupported, matchId]);
 
   const handleToggle = useCallback(async () => {
     setMessage(null);
