@@ -460,4 +460,36 @@ flowchart LR
     - Broadcasts `{ type: "commentary", matchId, cycleNumber, innings, seq, commentary }` separately from `ball` events without touching `ball.seq` or the ball ring buffer. Clients hydrate once on mount/reconnect via `GET /api/matches/:id/commentary` (zero per-ball REST polling).
     - **Ask the Match AI (`POST /api/matches/:id/ask`, `server/src/services/askMatch.service.ts`):** Hybrid architecture using local Ollama (`qwen3:1.7b`, `think: false`, `stream: false`, `temperature: 0`, strict JSON schema) **solely** to classify natural-language questions into a 40-intent allowlist (+ `UNSUPPORTED`) and optional player name. **100% of statistics, scores, overs, and results are computed deterministically** from `ScorecardService.getFullScorecard(matchId)` on the server — the LLM never generates SQL/Prisma/JS or statistical values. Pre-AI adversarial guard rejects prompt injection, private data, weather, salaries, and predictions with `"I can't answer that from the available match data."` Snapshot-keyed bounded cache (`matchId:cycle:innings:seq:question`) prevents stale answers across cycle rollovers.
     - **Completed-match dashboard transition fix:** `LiveScoreboard.tsx` hides active chase tiles (`Target`, `RRR`, `Need`) and `"Batting"`/`"Bowling"` badges when `snapshot.status === 'COMPLETED'`. `MatchDashboardPage.tsx` passes `isInningsLive={snapshot.status !== 'COMPLETED'}` to `BattingCard` and `BowlingCard` so active `*`/dot indicators clear immediately on completion and restore on the next cycle.
-  - **M7 — Product quality:** Ongoing.
+  - **M7 — Product quality:** Implemented (responsive dashboard `320px–1920px`, keyboard tab navigation, `aria-live`, `151/151` automated tests, production verification, and refreshed submission docs).
+
+## Scaling Strategy for 100,000 Concurrent Fans
+
+Krikbuzz Live currently runs as a **single-instance modular monolith** (Render Free `512 MB` RAM / `0.1` CPU + Neon PostgreSQL AWS Singapore). Target architecture for scaling to **100,000 concurrent fans**:
+
+```mermaid
+flowchart LR
+    Fans["100k Fans (wss://)"] --> Edge["Edge / Global Load Balancer"]
+    Edge --> WS1["WS Gateway Pod 1"]
+    Edge --> WS2["WS Gateway Pod 2"]
+    Edge --> WSN["WS Gateway Pod N"]
+    Sim["Single-Writer Simulator Worker"] --> PG["PostgreSQL Primary (balls, predictions, chat)"]
+    Sim --> Redis["Redis Pub/Sub + Sorted Sets"]
+    Redis --> WS1
+    Redis --> WS2
+    Redis --> WSN
+    PG --> ReadRep["PostgreSQL Read Replicas (scorecard, history)"]
+    WS1 --> AI["Async AI Workers (Moderation / Ask / Commentary)"]
+```
+
+- **Decoupled single-writer simulator:** Run the simulator as a dedicated singleton worker (with PostgreSQL advisory/row lock) rather than inside HTTP/WS gateway pods, eliminating duplicate-simulator risk during rolling deploys.
+- **Horizontal WebSocket fan-out:** Replace in-process `MatchEventPublisher` and `MatchRoomManager` with **Redis Pub/Sub** (or PostgreSQL `LISTEN/NOTIFY` at moderate scale). Each gateway pod serializes each frame once and fans out to local sockets (~`5k–10k` sockets/pod → `10–20` pods for `100k` fans).
+- **Shared rate limiting:** Replace in-memory `RollingChatRateLimiter` with atomic **Redis Lua/sorted-set** sliding windows so `5` msgs / `10s` holds consistently across all gateway pods.
+- **Read replicas & caching:** Serve initial `scoreboard`/`scorecard` snapshots and `/balls?since=` cold replays from PostgreSQL read replicas plus short-TTL Redis caches, keeping primary writes isolated to the simulator and user mutations.
+- **Storage compaction:** Avoid storing redundant full-text `ai_template` rows in `commentaries`; reconstruct deterministically from immutable `balls` rows on read (`-42.2%` projected growth).
+
+## Current Bottlenecks & Engineering Trade-offs
+
+- **Hosting & database compute:** Render Free (`15 min` sleep, `~30–60s` cold start) aligns naturally with Neon Free (`100 CU-hours`/month, `5 min` autosuspend). Continuous 24×7 simulator writes prevent Neon autosuspend (`~186 CU-hours/mo` minimum at `0.25 CU`), making free-tier 24×7 uptime unsustainable without sleeping when idle.
+- **AI commentary cost vs. freshness:** Fresh per-ball LLM commentary on Cloudflare Workers AI (`43,200` balls/day) exceeds the `10,000` free neurons/day quota. Production trades fresh per-ball variety for **`AI Template`** (`83` curated `llm-generated-and-edited` templates, `0` neurons, honest provenance badge) so Moderation and Ask the Match retain `100%` of the daily quota.
+- **Template commentary persistence:** Full-text rows are currently written to `commentaries` for every delivery (`~313 B/row`). Safe future optimization: skip persistence for `ai_template` rows and reconstruct on read while preserving all historical rows and `since=seq` replay.
+- **In-process real-time state:** Single-instance `MatchRoomManager`, `MatchEventPublisher`, and `RollingChatRateLimiter` keep operational complexity and cost at `₹0` today; interfaces are cleanly isolated for Redis replacement later.
