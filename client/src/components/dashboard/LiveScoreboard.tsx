@@ -95,15 +95,15 @@ export function LiveScoreboard({
         {/* Teams & Hero Score */}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-12 md:items-center">
           {/* Batting team + primary score */}
-          <div className="flex items-center justify-between gap-2.5 sm:gap-4 md:col-span-7 md:justify-start md:gap-5">
-            <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:flex-nowrap sm:gap-4 md:col-span-7 md:justify-start md:gap-5">
+            <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
               <TeamCrest
                 shortName={snapshot.battingTeam.shortName}
                 teamName={snapshot.battingTeam.name}
                 size="lg"
               />
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 sm:gap-2">
                   <span className="text-xs font-semibold tracking-wider text-emerald-400 uppercase">
                     {snapshot.battingTeam.shortName}
                   </span>
@@ -117,7 +117,7 @@ export function LiveScoreboard({
                     {isCompleted ? 'Final' : 'Batting'}
                   </span>
                 </div>
-                <h1 className="text-lg leading-tight font-semibold tracking-tight text-white sm:truncate sm:text-2xl">
+                <h1 className="truncate text-base leading-tight font-semibold tracking-tight text-white min-[360px]:text-lg sm:text-2xl">
                   {snapshot.battingTeam.name}
                 </h1>
               </div>
@@ -128,13 +128,13 @@ export function LiveScoreboard({
                 key={scoreBumpKey}
                 aria-live="polite"
                 aria-atomic="true"
-                className={`text-3xl font-bold tracking-tight text-white tabular-nums sm:text-5xl lg:text-6xl ${
+                className={`text-2xl font-bold tracking-tight text-white tabular-nums min-[360px]:text-3xl sm:text-5xl lg:text-6xl ${
                   scoreBumpKey > 0 ? 'kb-score-bump' : ''
                 }`}
               >
                 {snapshot.totalRuns}/{snapshot.wickets}
               </p>
-              <p className="mt-0.5 text-sm font-medium text-slate-300 tabular-nums">
+              <p className="mt-0.5 text-xs font-medium text-slate-300 tabular-nums sm:text-sm">
                 {snapshot.overs} <span className="text-slate-400">/ {snapshot.oversPerInnings} ov</span>
               </p>
             </div>

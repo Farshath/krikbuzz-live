@@ -249,7 +249,19 @@ A multi-stage `Dockerfile` and `.dockerignore` are also provided at the reposito
 - **Proxy configuration (`TRUST_PROXY`):** Render emits `X-Forwarded-For`, triggering `ERR_ERL_UNEXPECTED_X_FORWARDED_FOR` when `TRUST_PROXY` is unset. Setting `TRUST_PROXY=1` on Render (and verifying hop count across two networks without logging raw IPs) resolves this cleanly without blindly trusting arbitrary forwarded headers.
 - **Database SSL warning:** `pg` logs a forward-compatibility warning when `sslmode=require` is used; switching Neon URLs to `sslmode=verify-full` preserves strict TLS verification and silences the warning.
 - **Dependency advisories:** `npm audit` reports transitive advisories inside `prisma@7` (`effect`, unused `mysql2`), `zod@3` (mitigated by `100kb` JSON limit and strict max-length schemas), and dev-only `vitest@3` (`tinypool`, `@vitest/mocker`). All fixes require breaking major upgrades (`prisma@8`, `zod@4`, `vitest@5`) and are intentionally deferred post-submission.
-- **Optional features not implemented:** Redis multi-instance WebSocket scaling, AI innings summaries, offline PWA service worker, voice Ask the Match, and wicket push notifications.
+- **Optional features not implemented:** Redis multi-instance WebSocket scaling, AI innings summaries, voice Ask the Match, and wicket push notifications.
+
+---
+
+## Offline Scorecard PWA (Phase 11C)
+
+Krikbuzz Live ships a lightweight, zero-dependency Progressive Web App focused strictly on **offline scorecard viewing**:
+
+- **Manifest & Icons:** `client/public/manifest.webmanifest` (`display: standalone`, `theme_color: #10B981`, `background_color: #070D18`) with original cricket-themed PNG icons (`192x192`, `512x512`, and `512x512` maskable).
+- **Service Worker (`client/public/sw.js`):** Registered **only in production builds** (`import.meta.env.PROD`), preserving normal Vite dev HMR. Uses network-first for HTML navigation (preventing stale HTML/asset mismatches), cache-first for hashed Vite assets and icons, network-first with cache fallback for public `GET /api/matches/:id/scoreboard` and `/scorecard`, and versioned cache cleanup on activate.
+- **IndexedDB Snapshot Persistence (`client/src/utils/offlineScorecard.ts`):** Saves the latest public scorecard snapshot with monotonic `(cycleNumber, lastSequence)` checks (never overwriting newer data with older data) and exact ISO timestamp. When offline, displays an accessible amber **Offline snapshot** banner with the last-updated time and restores live data automatically upon reconnection.
+- **Privacy & Cache Safeguards:** Never caches `POST`/`PUT`/`PATCH`/`DELETE`, WebSockets, external origins, `/api/auth/*`, `/api/admin/*`, `/chat`, `/ask`, `/predictions`, `/participation`, or `/simulate`, and never queues offline mutations.
+- **How evaluators can test offline mode:** Open the production site once while online so the scorecard loads and the service worker activates → open DevTools → Network → toggle **Offline** → reload the page → verify the saved scorecard and **Offline snapshot** banner appear → toggle online again to confirm live updates resume.
 
 ---
 

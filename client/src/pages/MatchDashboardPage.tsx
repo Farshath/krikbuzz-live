@@ -1,6 +1,7 @@
-import { AlertCircle, RefreshCw } from 'lucide-react';
+import { AlertCircle, RefreshCw, WifiOff } from 'lucide-react';
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
+import { formatOfflineTimestamp } from '../utils/offlineScorecard';
 import { AskMatchPanel } from '../components/dashboard/AskMatchPanel';
 import { BattingCard } from '../components/dashboard/BattingCard';
 import { BowlingCard } from '../components/dashboard/BowlingCard';
@@ -38,6 +39,9 @@ export function MatchDashboardPage() {
     commentaryBySeq,
     latestLeaderboard,
     latestChatMessage,
+    isOffline,
+    isShowingOfflineSnapshot,
+    offlineSavedAt,
   } = useMatchDashboard(matchId);
 
   if (isLoading) {
@@ -59,10 +63,18 @@ export function MatchDashboardPage() {
         role="alert"
         className="mx-auto w-full max-w-lg rounded-2xl border border-border-subtle bg-navy-900 p-8 text-center"
       >
-        <AlertCircle className="mx-auto h-8 w-8 text-rose-400" aria-hidden="true" />
-        <h1 className="mt-3 text-xl font-semibold text-white">Match Unavailable</h1>
+        {isOffline ? (
+          <WifiOff className="mx-auto h-8 w-8 text-amber-400" aria-hidden="true" />
+        ) : (
+          <AlertCircle className="mx-auto h-8 w-8 text-rose-400" aria-hidden="true" />
+        )}
+        <h1 className="mt-3 text-xl font-semibold text-white">
+          {isOffline ? 'No Offline Scorecard Saved' : 'Match Unavailable'}
+        </h1>
         <p className="mt-2 text-sm text-slate-400">
-          {errorMessage ?? 'Unable to load the requested match right now.'}
+          {isOffline
+            ? 'You are currently offline and no previous scorecard snapshot is saved on this device. Reconnect to load live scores and save a snapshot for offline viewing.'
+            : (errorMessage ?? 'Unable to load the requested match right now.')}
         </p>
         <button
           type="button"
@@ -85,7 +97,32 @@ export function MatchDashboardPage() {
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {errorMessage && connectionStatus !== 'LIVE' ? (
+      {isShowingOfflineSnapshot ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-100 sm:text-sm"
+        >
+          <div className="flex items-center gap-2.5">
+            <WifiOff className="h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+            <span>
+              <strong className="font-semibold text-amber-200">Offline snapshot</strong>
+              {' — showing the last saved scorecard'}
+              {offlineSavedAt ? ` (updated ${formatOfflineTimestamp(offlineSavedAt)})` : ''}.
+              Live updates resume automatically when you reconnect.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={retry}
+            className="shrink-0 cursor-pointer rounded-md border border-amber-400/40 px-2.5 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+          >
+            Retry
+          </button>
+        </div>
+      ) : null}
+
+      {errorMessage && connectionStatus !== 'LIVE' && !isShowingOfflineSnapshot ? (
         <div
           role="status"
           aria-live="polite"

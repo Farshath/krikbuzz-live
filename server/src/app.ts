@@ -79,6 +79,11 @@ export function createApp(deps: AppDependencies = {}): Express {
         express.static(clientDist, {
           index: false,
           fallthrough: true,
+          setHeaders(res, filePath) {
+            if (filePath.endsWith(`${path.sep}sw.js`) || filePath.endsWith('/sw.js')) {
+              res.setHeader('Cache-Control', 'no-cache');
+            }
+          },
         }),
       );
 

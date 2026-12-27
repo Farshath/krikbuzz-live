@@ -9,6 +9,11 @@ import type {
   LeaderboardUpdateEvent,
   ScoreboardSnapshot,
 } from '../types/match';
+import {
+  loadOfflineSnapshot,
+  saveOfflineSnapshot,
+  type OfflineScorecardRecord,
+} from '../utils/offlineScorecard';
 import { applyBallToScorecard } from '../utils/scorecardUpdater';
 import { useMatchSocket } from './useMatchSocket';
 
@@ -34,6 +39,9 @@ export interface MatchDashboardState {
   commentaryBySeq: Record<number, CommentaryItem>;
   latestLeaderboard: LeaderboardUpdateEvent | null;
   latestChatMessage: ChatMessageEvent | null;
+  isOffline: boolean;
+  isShowingOfflineSnapshot: boolean;
+  offlineSavedAt: string | null;
 }
 
 /**
@@ -54,6 +62,10 @@ export function useMatchDashboard(matchId: string): MatchDashboardState {
   const [scoreBumpKey, setScoreBumpKey] = useState(0);
   const [latestBallSeq, setLatestBallSeq] = useState<number | null>(null);
   const [commentaryBySeq, setCommentaryBySeq] = useState<Record<number, CommentaryItem>>({});
+  const [isOffline, setIsOffline] = useState<boolean>(
+    () => typeof navigator !== 'undefined' && navigator.onLine === false,
+  );
+  const [offlineRecord, setOfflineRecord] = useState<OfflineScorecardRecord | null>(null);
 
   const prevRunsRef = useRef<number | null>(null);
   const scorecardFetchInFlightRef = useRef(false);
@@ -358,24 +370,87 @@ export function useMatchDashboard(matchId: string): MatchDashboardState {
     socket.retryInitialLoad();
   }, [socket]);
 
+  // Track browser connectivity changes and SW offline-cache hits deterministically.
+  useEffect(() => {
+    const handleOffline = () => setIsOffline(true);
+    const handleOnline = () => {
+      setIsOffline(false);
+      retry();
+    };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('krikbuzz:offline-cache-hit', handleOffline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('krikbuzz:offline-cache-hit', handleOffline);
+    };
+  }, [retry]);
+
+  // Load any previously saved offline scorecard snapshot for this match.
+  useEffect(() => {
+    let active = true;
+    void loadOfflineSnapshot(matchId).then((saved) => {
+      if (active && saved) {
+        setOfflineRecord(saved);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [matchId]);
+
+  // Persist newer live snapshots to IndexedDB (never overwriting newer with older).
+  useEffect(() => {
+    if (!activeSnapshot || isOffline) return;
+    const record: OfflineScorecardRecord = {
+      matchId,
+      cycleNumber: activeSnapshot.cycleNumber,
+      lastSequence: Math.max(activeSnapshot.lastSequence, socket.lastSequence),
+      savedAt: new Date().toISOString(),
+      snapshot: activeSnapshot,
+      scorecard: scorecard && scorecard.cycleNumber === activeSnapshot.cycleNumber ? scorecard : null,
+    };
+    setOfflineRecord((prev) => {
+      if (
+        prev &&
+        (record.cycleNumber < prev.cycleNumber ||
+          (record.cycleNumber === prev.cycleNumber && record.lastSequence < prev.lastSequence))
+      ) {
+        return prev;
+      }
+      return record;
+    });
+    void saveOfflineSnapshot(record);
+  }, [activeSnapshot, scorecard, socket.lastSequence, matchId, isOffline]);
+
+  const isShowingOfflineSnapshot = Boolean(
+    isOffline && !activeSnapshot && offlineRecord !== null,
+  );
+  const displaySnapshot = activeSnapshot ?? (isOffline ? offlineRecord?.snapshot ?? null : null);
+  const displayScorecard = scorecard ?? (isOffline ? offlineRecord?.scorecard ?? null : null);
+
   return {
-    connectionStatus,
-    snapshot: activeSnapshot,
-    scorecard,
+    connectionStatus: isOffline ? 'OFFLINE' : connectionStatus,
+    snapshot: displaySnapshot,
+    scorecard: displayScorecard,
     allCycleBalls,
     visibleBalls,
     totalAvailableBalls: allCycleBalls.length,
     hasEarlierBalls: visibleBalls.length < allCycleBalls.length,
     loadEarlierBalls,
-    lastSequence: socket.lastSequence,
+    lastSequence: Math.max(socket.lastSequence, displaySnapshot?.lastSequence ?? 0),
     lastRecoveryBatchCount: socket.lastRecoveryBatchCount,
     errorMessage: socket.errorMessage,
-    isLoading: socket.isLoading,
+    isLoading: isOffline && offlineRecord ? false : socket.isLoading,
     retry,
     scoreBumpKey,
     latestBallSeq,
     commentaryBySeq,
     latestLeaderboard: socket.latestLeaderboard,
     latestChatMessage: socket.latestChatMessage,
+    isOffline,
+    isShowingOfflineSnapshot: Boolean(isShowingOfflineSnapshot || (isOffline && displaySnapshot)),
+    offlineSavedAt: offlineRecord?.savedAt ?? null,
   };
 }

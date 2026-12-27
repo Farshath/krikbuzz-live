@@ -14,3 +14,14 @@ createRoot(rootElement).render(
     <App />
   </StrictMode>,
 );
+
+// Register service worker in production builds only (preserves normal Vite dev HMR).
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker
+      .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+      .catch(() => {
+        // Service worker registration is progressive enhancement; ignore failures silently.
+      });
+  });
+}

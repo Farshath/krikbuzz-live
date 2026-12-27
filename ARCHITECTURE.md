@@ -493,3 +493,14 @@ flowchart LR
 - **AI commentary cost vs. freshness:** Fresh per-ball LLM commentary on Cloudflare Workers AI (`43,200` balls/day) exceeds the `10,000` free neurons/day quota. Production trades fresh per-ball variety for **`AI Template`** (`83` curated `llm-generated-and-edited` templates, `0` neurons, honest provenance badge) so Moderation and Ask the Match retain `100%` of the daily quota.
 - **Template commentary persistence:** Full-text rows are currently written to `commentaries` for every delivery (`~313 B/row`). Safe future optimization: skip persistence for `ai_template` rows and reconstruct on read while preserving all historical rows and `since=seq` replay.
 - **In-process real-time state:** Single-instance `MatchRoomManager`, `MatchEventPublisher`, and `RollingChatRateLimiter` keep operational complexity and cost at `₹0` today; interfaces are cleanly isolated for Redis replacement later.
+
+## Offline Scorecard PWA Architecture (Phase 11C)
+
+- **Zero-dependency implementation:** Native `manifest.webmanifest`, original PNG icons (`192x192`, `512x512`, `maskable`), production-only Service Worker (`client/public/sw.js`), and IndexedDB snapshot helper (`client/src/utils/offlineScorecard.ts`).
+- **Cache strategy:**
+  - Navigation HTML (`request.mode === 'navigate'`): **network-first**, falling back to cached `/` when offline.
+  - Hashed Vite assets (`/assets/*`) & icons: **cache-first**, with versioned cache cleanup (`krikbuzz-*-v1`) on `activate`.
+  - Public `GET /api/matches/:id/scoreboard` & `/scorecard`: **network-first** with cache fallback when offline.
+- **Monotonic snapshot storage:** `shouldReplaceOfflineSnapshot()` guarantees higher `cycleNumber` always wins and same-cycle updates require `lastSequence >= existing.lastSequence`. Invalid/corrupted IndexedDB payloads are discarded safely via `parseStoredOfflineSnapshot()`.
+- **Strict privacy boundary:** Service worker rejects non-`GET`, cross-origin, `/ws`, `/api/auth/*`, `/api/admin/*`, `/chat`, `/ask`, `/predictions`, `/participation`, and `/simulate` requests so tokens, cookies, and mutations are never cached or queued.
+- **Known limitation:** Only the last successfully loaded public scorecard is available offline; live WebSocket updates, auth, chat, predictions, and Ask the Match require connectivity.

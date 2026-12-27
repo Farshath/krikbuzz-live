@@ -17,16 +17,16 @@ export function Header() {
 
   return (
     <header className="sticky top-0 z-30 border-b border-border-subtle/90 bg-navy-900/95 backdrop-blur-sm">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:px-6 sm:py-3">
-        <div className="flex min-w-0 items-center gap-3 sm:gap-5">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-1.5 px-2.5 py-2.5 sm:gap-2 sm:px-6 sm:py-3">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-5">
           <Link
             to="/"
-            className="inline-flex shrink-0 items-center gap-2 rounded-md text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-400"
+            className="inline-flex min-w-0 items-center gap-1.5 rounded-md text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-400 sm:shrink-0 sm:gap-2"
           >
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/35 bg-emerald-500/12 text-emerald-400 sm:h-9 sm:w-9">
-              <CricketIcon className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-emerald-500/35 bg-emerald-500/12 text-emerald-400 sm:h-9 sm:w-9">
+              <CricketIcon className="h-4 w-4 sm:h-5 sm:w-5" />
             </span>
-            <span className="text-base font-semibold tracking-tight sm:text-lg">
+            <span className="truncate text-sm font-semibold tracking-tight sm:text-lg">
               Krikbuzz <span className="text-emerald-400">Live</span>
             </span>
           </Link>
@@ -77,13 +77,13 @@ export function Header() {
             <>
               <Link
                 to="/login"
-                className="inline-flex min-h-[34px] items-center rounded-lg border border-border-subtle bg-transparent px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-slate-500 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 sm:px-3.5 sm:text-sm"
+                className="inline-flex min-h-[34px] items-center rounded-lg border border-border-subtle bg-transparent px-2 py-1.5 text-xs font-medium whitespace-nowrap text-slate-200 transition-colors hover:border-slate-500 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 min-[360px]:px-3 sm:px-3.5 sm:text-sm"
               >
                 Log in
               </Link>
               <Link
                 to="/signup"
-                className="inline-flex min-h-[34px] items-center rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-navy-950 transition-colors hover:bg-emerald-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 sm:px-3.5 sm:text-sm"
+                className="inline-flex min-h-[34px] items-center rounded-lg bg-emerald-500 px-2 py-1.5 text-xs font-semibold whitespace-nowrap text-navy-950 transition-colors hover:bg-emerald-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 min-[360px]:px-3 sm:px-3.5 sm:text-sm"
               >
                 Sign up
               </Link>

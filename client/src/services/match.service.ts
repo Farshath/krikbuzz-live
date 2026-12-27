@@ -15,10 +15,18 @@ import type {
 } from '../types/match';
 import { API_BASE_URL, apiClient } from './api';
 
+function notifyIfOfflineCacheResponse(headers: Record<string, unknown> | undefined): void {
+  if (typeof window === 'undefined' || !headers) return;
+  if (headers['x-krikbuzz-offline'] === '1') {
+    window.dispatchEvent(new CustomEvent('krikbuzz:offline-cache-hit'));
+  }
+}
+
 export async function fetchScoreboard(matchId: string): Promise<ScoreboardSnapshot> {
   const response = await apiClient.get<ScoreboardSnapshot>(
     `/matches/${encodeURIComponent(matchId)}/scoreboard`,
   );
+  notifyIfOfflineCacheResponse(response.headers as Record<string, unknown>);
   return response.data;
 }
 
@@ -26,6 +34,7 @@ export async function fetchFullScorecard(matchId: string): Promise<FullScorecard
   const response = await apiClient.get<FullScorecard>(
     `/matches/${encodeURIComponent(matchId)}/scorecard`,
   );
+  notifyIfOfflineCacheResponse(response.headers as Record<string, unknown>);
   return response.data;
 }
 
