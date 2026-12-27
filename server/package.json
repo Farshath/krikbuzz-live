@@ -19,6 +19,7 @@
     "auth:create-admin": "tsx src/scripts/createAdmin.ts",
     "test:ws-load": "tsx src/scripts/testWebSocketLoad.ts",
     "test:ws-replay": "tsx src/scripts/testWebSocketReplay.ts",
+    "bench:ws-latency": "tsx src/scripts/benchmarkWsLatency.ts",
     "eval:moderation": "tsx src/scripts/evalModeration.ts",
     "eval:commentary": "tsx src/scripts/evalCommentary.ts",
     "eval:ask": "tsx src/scripts/evalAskMatch.ts",

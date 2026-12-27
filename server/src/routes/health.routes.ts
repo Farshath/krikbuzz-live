@@ -7,6 +7,12 @@ export const healthRouter = Router();
 // Required competition contract: always HTTP 200 {"status":"ok"} (DB-independent).
 healthRouter.get('/health', getHealth);
 
+// Read-only server clock endpoint for client-side latency calibration (DB-independent).
+healthRouter.get('/time', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).json({ serverTimeMs: Date.now() });
+});
+
 // Lightweight readiness probe for container orchestrators / load balancers.
 // Checks database reachability without exposing credentials, URLs, or stack traces.
 healthRouter.get('/ready', (_req, res) => {

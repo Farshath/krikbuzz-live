@@ -40,6 +40,7 @@ function isStaticAssetPath(pathname) {
 
 function shouldNeverCache(pathname) {
   return (
+    pathname === '/api/time' ||
     pathname.startsWith('/api/auth') ||
     pathname.startsWith('/api/admin') ||
     pathname.startsWith('/ws') ||
