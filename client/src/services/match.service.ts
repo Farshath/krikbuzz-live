@@ -136,10 +136,13 @@ export function buildMatchWebSocketUrl(matchId: string, since: number): string {
 
   if (explicitWsBase) {
     wsBase = explicitWsBase.replace(/\/+$/, '');
-  } else {
+  } else if (/^https?:\/\//i.test(API_BASE_URL)) {
     const apiOrigin = new URL(API_BASE_URL);
     const protocol = apiOrigin.protocol === 'https:' ? 'wss:' : 'ws:';
     wsBase = `${protocol}//${apiOrigin.host}`;
+  } else {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    wsBase = `${protocol}//${window.location.host}`;
   }
 
   return `${wsBase}/ws?matchId=${encodeURIComponent(matchId)}&since=${encodeURIComponent(String(since))}`;

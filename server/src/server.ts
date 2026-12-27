@@ -121,9 +121,9 @@ function startDemoSimulator(): void {
   );
 }
 
-server.listen(env.port, () => {
-  console.log(`[server] Krikbuzz Live API listening on http://localhost:${env.port}`);
-  console.log(`[server] WebSocket endpoint ready at ws://localhost:${env.port}/ws?matchId=demo&since=0`);
+server.listen(env.port, env.host, () => {
+  console.log(`[server] Krikbuzz Live API listening on http://${env.host}:${env.port}`);
+  console.log(`[server] WebSocket endpoint ready at ws://${env.host}:${env.port}/ws?matchId=demo&since=0`);
   console.log(`[server] Environment: ${env.nodeEnv}`);
   console.log(`[server] Allowed origins: ${env.allowedOrigins.join(', ')}`);
   void predictionService.recoverPendingPredictions(DEMO_MATCH_ID).catch((err) => {

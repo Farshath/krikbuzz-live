@@ -421,6 +421,13 @@ flowchart LR
     - `POST /api/auth/refresh` verifies CSRF `Origin`/`Referer`, atomically rotates the refresh token in a conditional Prisma transaction, revokes the entire `familyId` on token reuse (with a `10s` grace window for aborted reloads / concurrent tabs while keeping logout immediately irrevocable), and returns a fresh access token.
     - `AuthContext.tsx` uses a single-flight mutex for concurrent refreshes and `BroadcastChannel('krikbuzz-auth')` for cross-tab logout/login synchronization without transmitting tokens.
 
+- **Single-service production topology (Phase 10B):**
+  - When `NODE_ENV=production`, Express 5 serves `client/dist` via `express.static` with an Express 5 compatible SPA fallback (`/{*splat}`) for React Router deep links (`/match/demo`, `/login`, `/signup`).
+  - Unknown `/api/*` routes always return JSON `404`; missing static assets with extensions (e.g. `/assets/missing.js`) return real `404 text/plain` (never `index.html`).
+  - Client defaults to relative `'/api'` in production builds (`import.meta.env.PROD`) and derives `wss://` or `ws://` from `window.location`, keeping `VITE_API_URL`/`VITE_WS_URL` as explicit overrides.
+  - Server binds `HOST` (`0.0.0.0`) and dynamic `PORT`, configures reverse-proxy trust strictly via validated `TRUST_PROXY` (`false`, integer hop count `0–10`, or `true`), and exposes `GET /api/ready` alongside unchanged `GET /api/health`.
+  - Multi-stage `Dockerfile` (`node:24-bookworm-slim`, non-root `node` user) + `.dockerignore` prepared without copying secrets. Hosted AI provider adapter interface (`createAiChatProvider`) prepared in `server/src/services/ai/ai.client.ts` while preserving local Ollama.
+
 ## Fan Engagement & Live Leaderboard Architecture (Phase 7)
 
 - **Schema (`20261225233000_add_fan_participation_and_points`):**

@@ -390,6 +390,37 @@ curl http://localhost:5000/api/auth/me \
   -H "Authorization: Bearer <YOUR_TOKEN>"
 ```
 
+## Single-Service Production Build & Docker (Phase 10B)
+
+In production (`NODE_ENV=production`), Express serves the compiled React frontend (`client/dist`), REST API (`/api/*`), and native WebSocket server (`/ws`) from a **single origin & port** — avoiding cross-domain cookie/CORS issues and deriving `wss://` automatically from the browser location.
+
+```bash
+# Build client + server (single root command)
+npm run build
+
+# Apply pending database migrations (uses DIRECT_URL)
+npm run db:migrate
+
+# Start single-service production server
+npm run start --workspace=server
+```
+
+### Health & Readiness Endpoints
+- `GET /api/health` → `200 {"status":"ok"}` (DB-independent liveness probe; mandatory contract)
+- `GET /api/ready` → `200 {"status":"ready"}` or `503 {"status":"not_ready"}` (lightweight PostgreSQL check)
+
+### Docker Deployment
+A multi-stage `Dockerfile` (`node:24-bookworm-slim`, `npm ci`, `prisma generate`, `npm run build`, non-root `node` user) and `.dockerignore` (never copies `.env` files) are provided at the repo root:
+
+```bash
+docker build -t krikbuzz-live .
+docker run -p 5000:5000 --env-file server/.env krikbuzz-live
+```
+
+Key production environment variable **names**: `PORT`, `HOST` (`0.0.0.0`), `TRUST_PROXY` (`false`, hop count e.g. `1`, or `true`), `NODE_ENV` (`production`), `CLIENT_URL`, `DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`, `COOKIE_SAME_SITE`, `SIMULATOR_ENABLED`, `SIMULATOR_INTERVAL_MS`, `AI_PROVIDER`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `AI_COMMENTARY_ENABLED`.
+
+*(Note: 35 days at 1 delivery / 2s requires ~1.41 GB storage for `balls` + `commentaries` and ~16.6M tokens/day for 24×7 AI commentary. Hosted AI provider integration and cloud deployment are pending Phase 10C.)*
+
 ## AI Usage Log
 
 See [docs/AI_USAGE_LOG.md](./docs/AI_USAGE_LOG.md) for the chronological log of AI-assisted work, verification steps, and manual review notes.

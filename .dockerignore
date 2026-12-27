@@ -1,0 +1,28 @@
+# Secrets & local environment files (NEVER copy into Docker images)
+.env
+.env.*
+!.env.example
+server/.env
+client/.env
+
+# VCS & metadata
+.git
+.gitignore
+.vscode
+.idea
+
+# Dependencies & build artifacts (rebuilt cleanly inside Docker)
+node_modules
+client/node_modules
+server/node_modules
+client/dist
+server/dist
+coverage
+
+# Tests, docs, logs, temp artifacts
+server/tests
+docs
+*.log
+*.md
+*.mp4
+*.png

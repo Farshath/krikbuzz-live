@@ -22,6 +22,8 @@ loadServerEnv();
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
+  HOST: z.string().trim().min(1).optional(),
+  TRUST_PROXY: z.string().trim().optional(),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   CLIENT_URL: z.string().trim().min(1).default('http://localhost:5173'),
   SIMULATOR_ENABLED: z.enum(['true', 'false']).optional(),
@@ -58,7 +60,26 @@ const allowedOrigins = parsedEnv.data.CLIENT_URL.split(',')
   .map((origin) => origin.trim())
   .filter((origin) => origin.length > 0);
 
+function parseTrustProxy(raw: string | undefined): boolean | number {
+  if (!raw || raw.toLowerCase() === 'false' || raw === '0') {
+    return false;
+  }
+  if (raw.toLowerCase() === 'true') {
+    return true;
+  }
+  if (/^\d+$/.test(raw)) {
+    const hops = Number(raw);
+    if (Number.isSafeInteger(hops) && hops >= 0 && hops <= 10) {
+      return hops;
+    }
+  }
+  throw new Error('Invalid TRUST_PROXY value: use false, true, or an integer hop count (0-10)');
+}
+
 const isTest = parsedEnv.data.NODE_ENV === 'test';
+const isProduction = parsedEnv.data.NODE_ENV === 'production';
+const host = parsedEnv.data.HOST ?? (isProduction ? '0.0.0.0' : '0.0.0.0');
+const trustProxy = parseTrustProxy(parsedEnv.data.TRUST_PROXY);
 // Enable the live demo simulator by default in development and production,
 // and disable it during automated test runs unless explicitly overridden.
 const simulatorEnabled =
@@ -75,9 +96,11 @@ const commentaryEnabled =
 
 export const env = {
   port: parsedEnv.data.PORT,
+  host,
+  trustProxy,
   nodeEnv: parsedEnv.data.NODE_ENV,
   isDevelopment: parsedEnv.data.NODE_ENV === 'development',
-  isProduction: parsedEnv.data.NODE_ENV === 'production',
+  isProduction,
   isTest,
   clientUrl: parsedEnv.data.CLIENT_URL,
   allowedOrigins,

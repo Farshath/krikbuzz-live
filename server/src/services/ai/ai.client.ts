@@ -180,6 +180,24 @@ export function isOllamaConfigured(): boolean {
   return env.aiProvider === 'ollama' || env.moderationProvider === 'ollama';
 }
 
+/**
+ * Portable AI provider factory prepared for hosted OpenAI-compatible inference
+ * in a later deployment phase while preserving local Ollama as the active provider.
+ */
+export function createAiChatProvider(): AiChatProvider {
+  if (isOllamaConfigured()) {
+    return new OllamaChatProvider({
+      baseUrl: env.ollamaBaseUrl,
+      model: env.ollamaModel,
+    });
+  }
+  throw new AiProviderError(
+    'CONNECTION_ERROR',
+    env.aiProvider,
+    'No AI provider is configured on this server',
+  );
+}
+
 export function createOllamaAiClient(options?: BoundedAiClientOptions): BoundedAiClient {
   const provider = new OllamaChatProvider({
     baseUrl: env.ollamaBaseUrl,

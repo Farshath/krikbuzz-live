@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
@@ -13,10 +15,20 @@ export interface AppDependencies {
   matches?: MatchRouterOptions;
 }
 
+function resolveClientDistDir(): string | null {
+  // Works from both compiled server/dist/app.js and tsx server/src/app.ts.
+  const candidate = path.resolve(__dirname, '../../client/dist');
+  const indexHtml = path.join(candidate, 'index.html');
+  return fs.existsSync(indexHtml) ? candidate : null;
+}
+
 export function createApp(deps: AppDependencies = {}): Express {
   const app = express();
 
   app.disable('x-powered-by');
+  if (env.trustProxy !== false) {
+    app.set('trust proxy', env.trustProxy);
+  }
   app.use(helmet());
 
   app.use(
@@ -55,6 +67,36 @@ export function createApp(deps: AppDependencies = {}): Express {
       authService: deps.matches?.authService ?? deps.auth?.authService,
     }),
   );
+
+  // Unknown API routes always return JSON 404 (never index.html).
+  app.use('/api', notFoundHandler);
+
+  // Single-service production mode: serve compiled React frontend from client/dist.
+  if (env.isProduction) {
+    const clientDist = resolveClientDistDir();
+    if (clientDist) {
+      app.use(
+        express.static(clientDist, {
+          index: false,
+          fallthrough: true,
+        }),
+      );
+
+      // Express 5 compatible SPA fallback for HTML deep links (/match/demo, /login, /signup).
+      // Missing static files with extensions (.js, .css, .png, etc.) return a real 404.
+      app.get('/{*splat}', (req, res, next) => {
+        if (req.path.startsWith('/api') || req.path.startsWith('/ws')) {
+          next();
+          return;
+        }
+        if (path.extname(req.path)) {
+          res.status(404).type('text/plain').send('Not Found');
+          return;
+        }
+        res.sendFile(path.join(clientDist, 'index.html'));
+      });
+    }
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);
