@@ -20,7 +20,8 @@
     "test:ws-load": "tsx src/scripts/testWebSocketLoad.ts",
     "test:ws-replay": "tsx src/scripts/testWebSocketReplay.ts",
     "eval:moderation": "tsx src/scripts/evalModeration.ts",
-    "eval:commentary": "tsx src/scripts/evalCommentary.ts"
+    "eval:commentary": "tsx src/scripts/evalCommentary.ts",
+    "eval:ask": "tsx src/scripts/evalAskMatch.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",

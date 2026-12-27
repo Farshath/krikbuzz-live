@@ -41,7 +41,8 @@ export function LiveScoreboard({
     result: snapshot.result,
   });
 
-  const isChasing = snapshot.inningsNumber === 2 && snapshot.target !== null;
+  const isCompleted = snapshot.status === 'COMPLETED';
+  const isChasing = snapshot.inningsNumber === 2 && snapshot.target !== null && !isCompleted;
 
   return (
     <section
@@ -106,8 +107,14 @@ export function LiveScoreboard({
                   <span className="text-xs font-semibold tracking-wider text-emerald-400 uppercase">
                     {snapshot.battingTeam.shortName}
                   </span>
-                  <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
-                    Batting
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                      isCompleted
+                        ? 'bg-slate-700/60 text-slate-200'
+                        : 'bg-emerald-500/15 text-emerald-300'
+                    }`}
+                  >
+                    {isCompleted ? 'Final' : 'Batting'}
                   </span>
                 </div>
                 <h1 className="text-lg leading-tight font-semibold tracking-tight text-white sm:truncate sm:text-2xl">
@@ -145,7 +152,10 @@ export function LiveScoreboard({
                 <p className="truncate text-sm font-semibold text-slate-100">
                   {snapshot.bowlingTeam.name}
                 </p>
-                <p className="text-xs text-slate-400">{snapshot.bowlingTeam.shortName} · Bowling</p>
+                <p className="text-xs text-slate-400">
+                  {snapshot.bowlingTeam.shortName}
+                  {isCompleted ? '' : ' · Bowling'}
+                </p>
               </div>
             </div>
 
@@ -193,6 +203,25 @@ export function LiveScoreboard({
                 <dt className="text-xs text-slate-400">Need</dt>
                 <dd className="mt-0.5 text-base font-semibold text-white tabular-nums">
                   {runsRequired} <span className="text-xs font-normal text-slate-400">off {ballsRemaining}</span>
+                </dd>
+              </div>
+            </>
+          ) : isCompleted ? (
+            <>
+              <div className="rounded-xl border border-border-subtle/70 bg-navy-850 px-3 py-2.5">
+                <dt className="text-xs text-slate-400">Status</dt>
+                <dd className="mt-0.5 text-base font-semibold text-emerald-300">Completed</dd>
+              </div>
+              <div className="rounded-xl border border-border-subtle/70 bg-navy-850 px-3 py-2.5">
+                <dt className="text-xs text-slate-400">Target</dt>
+                <dd className="mt-0.5 text-base font-semibold text-white tabular-nums">
+                  {snapshot.target ?? '—'}
+                </dd>
+              </div>
+              <div className="rounded-xl border border-border-subtle/70 bg-navy-850 px-3 py-2.5">
+                <dt className="text-xs text-slate-400">Extras</dt>
+                <dd className="mt-0.5 text-base font-semibold text-white tabular-nums">
+                  {snapshot.extras?.total ?? 0}
                 </dd>
               </div>
             </>

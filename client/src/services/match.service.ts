@@ -1,4 +1,5 @@
 import type {
+  AskMatchResponse,
   ChatHistoryResponse,
   ChatMessage,
   CommentaryResponse,
@@ -92,6 +93,17 @@ export async function fetchMatchCommentary(
         ...(options?.limit !== undefined ? { limit: options.limit } : {}),
       },
     },
+  );
+  return response.data;
+}
+
+export async function askMatchQuestion(
+  matchId: string,
+  question: string,
+): Promise<AskMatchResponse> {
+  const response = await apiClient.post<AskMatchResponse>(
+    `/matches/${encodeURIComponent(matchId)}/ask`,
+    { question },
   );
   return response.data;
 }

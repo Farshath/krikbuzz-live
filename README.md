@@ -336,6 +336,7 @@ npm.cmd run auth:create-admin
 | `GET` | `/api/matches/:id/chat?before=<id>&limit=30` | Public | `200` | Cursor-paginated approved fan chat messages + safe `moderationEnabled` boolean |
 | `POST` | `/api/matches/:id/chat` | Bearer JWT (5/10s) | `201` | Moderates via server-side AI (`Ollama` + `qwen3:1.7b`), persists, and broadcasts chat message (`422` blocked, `429` rate limit, `503` AI unavailable) |
 | `GET` | `/api/matches/:id/commentary?since=<seq>&limit=100` | Public | `200` | Persisted AI & factual ball-by-ball commentary (recovery without per-ball polling) |
+| `POST` | `/api/matches/:id/ask` | Public (20/min) | `200` | Hybrid grounded Ask the Match AI (`{"answer":"..."}`; refuses unsupported/adversarial queries honestly) |
 | `POST` | `/api/matches/:id/simulate` | Bearer JWT (`admin`) | `201` | Single committed `ball` event DTO |
 
 ### Local AI Moderation Setup (Phase 8B — Ollama + Qwen3)

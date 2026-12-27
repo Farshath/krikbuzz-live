@@ -1,4 +1,6 @@
+import { rateLimit } from 'express-rate-limit';
 import { Router } from 'express';
+import { createAskMatchController } from '../controllers/askMatch.controller';
 import { createChatController } from '../controllers/chat.controller';
 import { createCommentaryController } from '../controllers/commentary.controller';
 import { createLeaderboardController } from '../controllers/leaderboard.controller';
@@ -37,6 +39,14 @@ export function createMatchRouter(options: MatchRouterOptions = {}): Router {
     options.chatRateLimiter ?? new RollingChatRateLimiter(),
   );
   const commentaryController = createCommentaryController();
+  const askMatchController = createAskMatchController();
+  const askRateLimiter = rateLimit({
+    windowMs: 60_000,
+    limit: 20,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many questions. Please wait a moment before asking again.' },
+  });
   const simulatorController = createSimulatorController(
     options.simulatorService ?? createSimulatorService(),
   );
@@ -83,6 +93,13 @@ export function createMatchRouter(options: MatchRouterOptions = {}): Router {
   router.get(
     '/:id/commentary',
     (req, res, next) => void commentaryController.listByMatch(req, res, next),
+  );
+
+  // Official M6 grounded Ask the Match AI endpoint (public so evaluation works cleanly).
+  router.post(
+    '/:id/ask',
+    askRateLimiter,
+    (req, res, next) => void askMatchController.ask(req, res, next),
   );
 
   // Authenticated optional Phase 7A free fan achievement participation endpoints.

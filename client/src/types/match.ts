@@ -277,6 +277,15 @@ export interface CommentaryEvent {
   };
 }
 
+export interface AskMatchResponse {
+  answer: string;
+  cycleNumber: number;
+  innings: number;
+  lastSequence: number;
+  intent: string;
+  supported: boolean;
+}
+
 export interface LeaderboardUpdateEvent extends LeaderboardResponse {
   type: 'leaderboard_update';
 }

@@ -1,6 +1,7 @@
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
+import { AskMatchPanel } from '../components/dashboard/AskMatchPanel';
 import { BattingCard } from '../components/dashboard/BattingCard';
 import { BowlingCard } from '../components/dashboard/BowlingCard';
 import { CurrentOver } from '../components/dashboard/CurrentOver';
@@ -33,6 +34,7 @@ export function MatchDashboardPage() {
     retry,
     scoreBumpKey,
     latestBallSeq,
+    lastSequence,
     commentaryBySeq,
     latestLeaderboard,
     latestChatMessage,
@@ -124,8 +126,21 @@ export function MatchDashboardPage() {
           className="grid scroll-mt-28 grid-cols-1 gap-4 lg:grid-cols-12 lg:items-start"
         >
           <div className="space-y-4 lg:col-span-5">
-            <BattingCard title="At the Crease" batters={activeBatters} />
-            <BowlingCard title="Current Bowler" bowlers={currentBowlerList} />
+            <BattingCard
+              title={snapshot.status === 'COMPLETED' ? 'Last Batters' : 'At the Crease'}
+              batters={activeBatters}
+              isInningsLive={snapshot.status !== 'COMPLETED'}
+            />
+            <BowlingCard
+              title={snapshot.status === 'COMPLETED' ? 'Last Bowler' : 'Current Bowler'}
+              bowlers={currentBowlerList}
+              isInningsLive={snapshot.status !== 'COMPLETED'}
+            />
+            <AskMatchPanel
+              matchId={matchId}
+              currentCycle={snapshot.cycleNumber}
+              currentSequence={lastSequence}
+            />
             <FanChatPanel
               matchId={matchId}
               liveChatMessage={latestChatMessage}

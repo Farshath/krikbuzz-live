@@ -156,7 +156,7 @@ export function applyBallToScoreboardSnapshot(
     runsRequired,
     ballsRemaining,
     requiredRunRate,
-    isFreeHit: nextIsFreeHit,
+    isFreeHit: isCompleted ? false : nextIsFreeHit,
     previousInnings,
     ...(inningsChanged
       ? {
