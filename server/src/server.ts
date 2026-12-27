@@ -35,7 +35,11 @@ if (globalForScheduler.__krikbuzzCommentaryWorker) {
   globalForScheduler.__krikbuzzCommentaryWorker.stop();
 }
 const commentaryWorker =
-  env.simulatorEnabled && !env.isTest ? new CommentaryWorker() : null;
+  env.simulatorEnabled && !env.isTest
+    ? new CommentaryWorker({
+        getActiveViewerCount: () => wsHub.getStats().totalConnections,
+      })
+    : null;
 globalForScheduler.__krikbuzzCommentaryWorker = commentaryWorker ?? undefined;
 
 if (commentaryWorker) {

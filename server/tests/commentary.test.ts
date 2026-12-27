@@ -6,6 +6,7 @@ import { BoundedAiClient } from '../src/services/ai/ai.client';
 import { OllamaChatProvider } from '../src/services/ai/ollama.provider';
 import {
   buildDeterministicFallbackCommentary,
+  classifyCommentarySource,
   CommentaryWorker,
   FALLBACK_PROVIDER,
   OllamaCommentaryGenerator,
@@ -81,6 +82,7 @@ function makeMemoryCommentaryRepo(contexts: CommentaryFactContext[]) {
         seq: ctx.seq,
         content,
         provider,
+        source: classifyCommentarySource(provider),
         isAiGenerated: provider !== FALLBACK_PROVIDER,
         createdAt: new Date().toISOString(),
       };

@@ -4,6 +4,7 @@ import { env } from '../config/env';
 import {
   matchEventPublisher,
   type CommentaryEvent,
+  type CommentarySource,
   type MatchEventPublisher,
 } from '../simulator/matchEvents';
 import type { WicketType } from '../generated/prisma/client';
@@ -11,6 +12,9 @@ import type { BallEventDTO } from '../types/cricket';
 import { formatOversFromLegalBalls } from '../utils/cricket';
 import { createConfiguredAiClient, isAnyAiConfigured, type BoundedAiClient } from './ai/ai.client';
 import { AiProviderError, type AiJsonSchema } from './ai/ai.types';
+import { DailyCommentaryBudget, estimateCloudflareNeurons } from './commentary/dailyBudget';
+import { renderFromTemplateBank, type CommentaryTemplateBank } from './commentary/templateBank';
+import { GENERATED_TEMPLATE_BANK } from './commentary/templateBank.generated';
 
 export const FALLBACK_PROVIDER = 'fallback';
 
@@ -72,6 +76,7 @@ export interface PersistedCommentaryDTO {
   content: string;
   provider: string;
   isAiGenerated: boolean;
+  source: CommentarySource;
   createdAt: string;
 }
 
@@ -195,8 +200,22 @@ function formatWicketLabel(wicketType: WicketType | null): string {
   }
 }
 
+export function classifyCommentarySource(provider: string): CommentarySource {
+  const normalized = provider.trim();
+  if (!normalized || normalized === FALLBACK_PROVIDER || normalized === 'unconfigured') {
+    return 'fallback';
+  }
+  if (
+    normalized.startsWith('llm-template:') ||
+    normalized.startsWith('llm-template-edited:')
+  ) {
+    return 'ai_template';
+  }
+  return 'ai_fresh';
+}
+
 export function isAiProviderName(provider: string): boolean {
-  return provider !== FALLBACK_PROVIDER && provider !== 'unconfigured' && provider.trim().length > 0;
+  return classifyCommentarySource(provider) === 'ai_fresh';
 }
 
 /**
@@ -715,6 +734,118 @@ export class FallbackOnlyCommentaryGenerator implements CommentaryGenerator {
   }
 }
 
+export function isSignificantDelivery(ctx: CommentaryFactContext): boolean {
+  return (
+    ctx.isWicket ||
+    ctx.batterRuns === 4 ||
+    ctx.batterRuns === 6 ||
+    ctx.isOverComplete ||
+    ctx.isInningsEnd ||
+    ctx.isMatchEnd
+  );
+}
+
+/**
+ * Serves genuine LLM-authored reusable templates with 100% deterministic server-bound facts.
+ * Zero ongoing neuron usage, zero hallucinations, replay-stable by delivery identity.
+ */
+export class TemplateCommentaryGenerator implements CommentaryGenerator {
+  readonly enabled = true;
+  private readonly bank: CommentaryTemplateBank;
+
+  constructor(bank: CommentaryTemplateBank = GENERATED_TEMPLATE_BANK) {
+    this.bank = bank;
+  }
+
+  async generate(ctx: CommentaryFactContext): Promise<CommentaryGeneratorResult> {
+    const rendered = renderFromTemplateBank(ctx, this.bank);
+    if (rendered) {
+      return {
+        content: rendered.content,
+        provider: rendered.provider,
+        isAiGenerated: false,
+      };
+    }
+    return {
+      content: buildDeterministicFallbackCommentary(ctx),
+      provider: FALLBACK_PROVIDER,
+      isAiGenerated: false,
+      validationFailure: 'No matching template variation available',
+    };
+  }
+}
+
+/**
+ * Hybrid commentary generator (Phase 10F.1 Option C):
+ * - Always produces validated LLM-authored template commentary (`ai_template`) with 0 ongoing neurons.
+ * - Upgrades significant deliveries to fresh LLM commentary (`ai_fresh`) ONLY when:
+ *   1) fresh AI generator is configured,
+ *   2) active viewers > 0 (when `requireViewers` is true), AND
+ *   3) atomic daily neuron budget reservation succeeds.
+ */
+export class HybridCommentaryGenerator implements CommentaryGenerator {
+  readonly enabled = true;
+  private readonly templateGenerator: TemplateCommentaryGenerator;
+  private readonly freshGenerator: CommentaryGenerator | null;
+  private readonly budget: DailyCommentaryBudget;
+  private readonly getActiveViewerCount: () => number;
+  private readonly requireViewers: boolean;
+  private readonly estimatedNeuronsPerCall: number;
+
+  constructor(options: {
+    templateGenerator?: TemplateCommentaryGenerator;
+    freshGenerator?: CommentaryGenerator | null;
+    budget: DailyCommentaryBudget;
+    getActiveViewerCount?: () => number;
+    requireViewers?: boolean;
+    modelName?: string;
+  }) {
+    this.templateGenerator = options.templateGenerator ?? new TemplateCommentaryGenerator();
+    this.freshGenerator = options.freshGenerator ?? null;
+    this.budget = options.budget;
+    this.getActiveViewerCount = options.getActiveViewerCount ?? (() => 0);
+    this.requireViewers = options.requireViewers ?? true;
+    this.estimatedNeuronsPerCall = estimateCloudflareNeurons(
+      options.modelName ?? env.cloudflareCommentaryModel,
+      360,
+      60,
+    );
+  }
+
+  async generate(
+    ctx: CommentaryFactContext,
+    options?: { signal?: AbortSignal },
+  ): Promise<CommentaryGeneratorResult> {
+    const canTryFresh =
+      this.freshGenerator !== null &&
+      isSignificantDelivery(ctx) &&
+      (!this.requireViewers || this.getActiveViewerCount() > 0);
+
+    if (canTryFresh && this.freshGenerator) {
+      const reservation = this.budget.tryReserve(this.estimatedNeuronsPerCall);
+      if (reservation.allowed) {
+        try {
+          const fresh = await this.freshGenerator.generate(ctx, options);
+          if (fresh.isAiGenerated) {
+            reservation.reconcile(this.estimatedNeuronsPerCall);
+            return fresh;
+          }
+          if (fresh.validationFailure === 'OVERLOADED') {
+            this.budget.recordRateLimitBackoff();
+          }
+          // Fall back gracefully to LLM-authored template when fresh fails grounding/provider.
+          return this.templateGenerator.generate(ctx);
+        } catch {
+          reservation.release();
+          return this.templateGenerator.generate(ctx);
+        }
+      }
+    }
+
+    return this.templateGenerator.generate(ctx);
+  }
+}
+
 export interface CommentaryRepository {
   getBallContextBySeq(matchId: string, seq: number): Promise<CommentaryFactContext | null>;
   getExistingByBallId(ballId: string): Promise<PersistedCommentaryDTO | null>;
@@ -880,6 +1011,7 @@ export function createPrismaCommentaryRepository(): CommentaryRepository {
         content: row.content,
         provider: row.provider,
         isAiGenerated: isAiProviderName(row.provider),
+        source: classifyCommentarySource(row.provider),
         createdAt: row.createdAt.toISOString(),
       };
     },
@@ -909,6 +1041,7 @@ export function createPrismaCommentaryRepository(): CommentaryRepository {
             content: created.content,
             provider: created.provider,
             isAiGenerated: isAiProviderName(created.provider),
+            source: classifyCommentarySource(created.provider),
             createdAt: created.createdAt.toISOString(),
           },
         };
@@ -961,6 +1094,7 @@ export function createPrismaCommentaryRepository(): CommentaryRepository {
           seq: row.ball.seq,
           content: row.content,
           provider: row.provider,
+          source: classifyCommentarySource(row.provider),
           isAiGenerated: isAiProviderName(row.provider),
           createdAt: row.createdAt.toISOString(),
         }))
@@ -1006,13 +1140,40 @@ export class CommentaryWorker {
     eventPublisher?: MatchEventPublisher;
     maxQueueSize?: number;
     maxConcurrent?: number;
+    getActiveViewerCount?: () => number;
   } = {}) {
     this.repository = options.repository ?? createPrismaCommentaryRepository();
-    this.generator =
-      options.generator ??
-      (isAnyAiConfigured() && env.aiCommentaryEnabled
-        ? new OllamaCommentaryGenerator()
-        : new FallbackOnlyCommentaryGenerator());
+    if (options.generator) {
+      this.generator = options.generator;
+    } else if (!env.aiCommentaryEnabled && env.aiCommentaryMode === 'factual') {
+      this.generator = new FallbackOnlyCommentaryGenerator();
+    } else if (env.aiCommentaryMode === 'template') {
+      this.generator = new TemplateCommentaryGenerator();
+    } else if (env.aiCommentaryMode === 'hybrid') {
+      const hasDurableBudgetState =
+        env.aiProvider !== 'cloudflare' || !env.isProduction || Boolean(env.aiBudgetStatePath);
+      const canUseFreshInHybrid =
+        env.aiCommentaryEnabled && isAnyAiConfigured() && hasDurableBudgetState;
+      if (env.aiCommentaryEnabled && env.aiProvider === 'cloudflare' && !hasDurableBudgetState) {
+        console.warn(
+          '[commentary:config] Hybrid fresh AI disabled in production without persistent AI_BUDGET_STATE_PATH; serving template commentary safely.',
+        );
+      }
+      const fresh = canUseFreshInHybrid ? new OllamaCommentaryGenerator() : null;
+      this.generator = new HybridCommentaryGenerator({
+        freshGenerator: fresh,
+        budget: new DailyCommentaryBudget({
+          dailyLimit: env.aiCommentaryDailyNeuronBudget,
+          statePath: env.aiBudgetStatePath,
+        }),
+        getActiveViewerCount: options.getActiveViewerCount,
+        requireViewers: env.aiCommentaryRequireViewers,
+      });
+    } else if (isAnyAiConfigured() && env.aiCommentaryEnabled) {
+      this.generator = new OllamaCommentaryGenerator();
+    } else {
+      this.generator = new TemplateCommentaryGenerator();
+    }
     this.eventPublisher = options.eventPublisher ?? matchEventPublisher;
     this.maxQueueSize = options.maxQueueSize ?? env.aiCommentaryQueueSize;
     this.maxConcurrent = Math.max(1, options.maxConcurrent ?? env.aiCommentaryMaxConcurrent);
@@ -1100,6 +1261,7 @@ export class CommentaryWorker {
           content: saved.content,
           provider: saved.provider,
           isAiGenerated: saved.isAiGenerated,
+          source: saved.source,
           createdAt: saved.createdAt,
         },
       };

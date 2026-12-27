@@ -430,6 +430,20 @@ Krikbuzz Live supports **Cloudflare Workers AI** (`10,000` free neurons/day) alo
 - **Quota safeguard:** Cloud AI commentary defaults to **disabled** (`AI_COMMENTARY_ENABLED=false`) on Cloudflare because 43,200 deliveries/day exceeds 10,000 neurons/day (`~741,250 neurons/day` on `llama-3.3-70b-instruct-fp8-fast`), while moderation (`~1,043 neurons/day`) and Ask the Match (`~2,287 neurons/day`) operate independently within **`~33.3%`** of the free allowance.
 - Local isolated smoke test (max 4 API calls, zero DB writes, never prints secrets): `npm.cmd run smoke:cloudflare --workspace=server`
 
+### Hybrid AI Commentary (Phase 10F.1 / 10F.2 — Option C)
+To deliver grounded commentary on **every** committed delivery without exhausting Cloudflare Workers AI's `10,000` free neurons/day quota (`43,200` deliveries/day at 1 ball / 2s):
+
+- **Supported modes (`AI_COMMENTARY_MODE`):**
+  - `fresh`: Fresh per-ball LLM inference (default for local Ollama `qwen3:1.7b`).
+  - `template`: Deterministic replay-stable rendering from the curated template bank (`server/src/services/commentary/templateBank.generated.ts`, v`2.0.0`, **`llm-generated-and-edited`**: base draft from offline local Ollama `qwen3:1.7b`, all `127` candidates reviewed individually and editorially rewritten into concise, accurate cricket lines; **0 ongoing cloud neurons**, zero runtime laptop dependency). Default for Cloudflare/other hosted providers.
+  - `hybrid`: Always emits validated `ai_template` commentary and upgrades significant deliveries (`4`, `6`, wickets, innings/match end) to fresh LLM commentary **only** when `AI_COMMENTARY_ENABLED=true`, active viewers `> 0` (`AI_COMMENTARY_REQUIRE_VIEWERS=true`), a durable budget state file is configured in production on Cloudflare (`AI_BUDGET_STATE_PATH`), and the UTC `DailyCommentaryBudget` (`AI_COMMENTARY_DAILY_NEURON_BUDGET=2000`) approves reservation. Otherwise **fails closed** to `template` mode safely.
+  - `factual`: Deterministic non-LLM fallback only.
+- **Honest provenance badges:**
+  - **`AI`** (emerald): Fresh per-ball LLM inference (`source: "ai_fresh"`, `isAiGenerated: true`).
+  - **`AI Template`** (sky): Curated offline LLM-drafted & edited template bound to authoritative DB facts (`source: "ai_template"`, `isAiGenerated: false`).
+  - **`Factual`** (slate): Deterministic fallback (`source: "fallback"`, `isAiGenerated: false`).
+- **Storage & migration note:** Zero DB migration required (`commentaries.provider` stores provenance such as `llm-template-edited:qwen3:1.7b:v2.0.0`). Full-text commentary rows are still persisted per delivery — no storage reduction is claimed in Phase 10F.2.
+
 ## AI Usage Log
 
 See [docs/AI_USAGE_LOG.md](./docs/AI_USAGE_LOG.md) for the chronological log of AI-assisted work, verification steps, and manual review notes.

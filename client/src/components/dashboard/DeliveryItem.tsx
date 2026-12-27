@@ -12,8 +12,18 @@ export function DeliveryItem({ ball, isLatest, commentary }: DeliveryItemProps) 
   const chip = getBallChip(ball);
   const factualFallback = buildFactualDeliveryText(ball);
   const displayText = commentary?.content ?? factualFallback;
-  const isAi = commentary?.isAiGenerated === true;
-  const isDeterministicFallback = commentary !== undefined && commentary !== null && !isAi;
+  const source =
+    commentary?.source ??
+    (commentary
+      ? commentary.isAiGenerated
+        ? 'ai_fresh'
+        : commentary.provider.startsWith('llm-template:')
+          ? 'ai_template'
+          : 'fallback'
+      : null);
+  const isFreshAi = source === 'ai_fresh';
+  const isAiTemplate = source === 'ai_template';
+  const isDeterministicFallback = source === 'fallback';
 
   const highlightBorder = ball.isWicket
     ? 'border-l-2 border-l-outcome-wicket bg-outcome-wicket/[0.04]'
@@ -60,13 +70,21 @@ export function DeliveryItem({ ball, isLatest, commentary }: DeliveryItemProps) 
             ({ball.scoreAfter.overs} ov)
           </span>
 
-          {isAi ? (
+          {isFreshAi ? (
             <span
               className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300"
-              title="Grounded AI-generated commentary"
+              title="Fresh LLM-generated commentary for this delivery"
             >
               <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
               AI
+            </span>
+          ) : isAiTemplate ? (
+            <span
+              className="inline-flex items-center gap-1 rounded-full border border-sky-500/25 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
+              title="LLM-authored commentary template bound to authoritative match facts"
+            >
+              <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
+              AI Template
             </span>
           ) : isDeterministicFallback ? (
             <span

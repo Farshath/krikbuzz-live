@@ -65,10 +65,13 @@ export interface ChatMessageEvent {
   message: PublicChatMessageEvent;
 }
 
+export type CommentarySource = 'ai_fresh' | 'ai_template' | 'fallback';
+
 export interface CommentaryPayloadEvent {
   content: string;
   provider: string;
   isAiGenerated: boolean;
+  source?: CommentarySource;
   createdAt: string;
 }
 

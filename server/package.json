@@ -22,7 +22,8 @@
     "eval:moderation": "tsx src/scripts/evalModeration.ts",
     "eval:commentary": "tsx src/scripts/evalCommentary.ts",
     "eval:ask": "tsx src/scripts/evalAskMatch.ts",
-    "smoke:cloudflare": "tsx src/scripts/smokeTestCloudflare.ts"
+    "smoke:cloudflare": "tsx src/scripts/smokeTestCloudflare.ts",
+    "gen:commentary-templates": "tsx src/scripts/generateCommentaryTemplates.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",

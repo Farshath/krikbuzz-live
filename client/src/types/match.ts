@@ -247,6 +247,8 @@ export interface ChatMessageEvent {
   message: ChatMessage;
 }
 
+export type CommentarySource = 'ai_fresh' | 'ai_template' | 'fallback';
+
 export interface CommentaryItem {
   matchId: string;
   cycleNumber: number;
@@ -255,6 +257,7 @@ export interface CommentaryItem {
   content: string;
   provider: string;
   isAiGenerated: boolean;
+  source?: CommentarySource;
   createdAt: string;
 }
 
@@ -273,6 +276,7 @@ export interface CommentaryEvent {
     content: string;
     provider: string;
     isAiGenerated: boolean;
+    source?: CommentarySource;
     createdAt: string;
   };
 }

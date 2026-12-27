@@ -191,6 +191,7 @@ export function useMatchDashboard(matchId: string): MatchDashboardState {
         content: evt.commentary.content,
         provider: evt.commentary.provider,
         isAiGenerated: evt.commentary.isAiGenerated,
+        source: evt.commentary.source,
         createdAt: evt.commentary.createdAt,
       },
     ]);
