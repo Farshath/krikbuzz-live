@@ -2,7 +2,7 @@ import http from 'node:http';
 import { createApp } from './app';
 import { disconnectDatabase } from './config/database';
 import { env } from './config/env';
-import { isOllamaConfigured, warmupOllamaModel } from './services/ai/ai.client';
+import { isOllamaConfigured, logAiStartupDiagnostics, warmupOllamaModel } from './services/ai/ai.client';
 import { CommentaryWorker } from './services/commentary.service';
 import { createPredictionService } from './services/prediction.service';
 import { createSimulatorService } from './services/simulator.service';
@@ -126,6 +126,7 @@ server.listen(env.port, env.host, () => {
   console.log(`[server] WebSocket endpoint ready at ws://${env.host}:${env.port}/ws?matchId=demo&since=0`);
   console.log(`[server] Environment: ${env.nodeEnv}`);
   console.log(`[server] Allowed origins: ${env.allowedOrigins.join(', ')}`);
+  logAiStartupDiagnostics();
   void predictionService.recoverPendingPredictions(DEMO_MATCH_ID).catch((err) => {
     console.error(
       '[predictions] Startup recovery skipped:',

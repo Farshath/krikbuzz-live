@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BoundedAiClient } from '../src/services/ai/ai.client';
+import { classifyAiFailure, logAiFailure } from '../src/services/ai/ai.logger';
 import { AiProviderError } from '../src/services/ai/ai.types';
 import { CloudflareWorkersAiProvider } from '../src/services/ai/cloudflare.provider';
 import { OllamaAskIntentClassifier } from '../src/services/askMatch.service';
@@ -181,5 +182,70 @@ describe('Phase 10E — Cloudflare Workers AI Provider (Mocked HTTP)', () => {
     expect(commRes.isAiGenerated).toBe(false);
     expect(commRes.provider).toBe(FALLBACK_PROVIDER);
     expect(commRes.content).toBe(buildDeterministicFallbackCommentary(ctx));
+  });
+
+  it('classifies and logs sanitized AI diagnostics without leaking sensitive values', () => {
+    expect(classifyAiFailure(new AiProviderError('HTTP_ERROR', 'cloudflare', 'secret', 401))).toEqual({
+      code: 'HTTP_ERROR',
+      category: 'auth_error',
+      httpStatus: 401,
+    });
+    expect(classifyAiFailure(new AiProviderError('MODEL_MISSING', 'cloudflare', 'gone', 410))).toEqual({
+      code: 'MODEL_MISSING',
+      category: 'missing_model',
+      httpStatus: 410,
+    });
+    expect(classifyAiFailure(new AiProviderError('OVERLOADED', 'cloudflare', 'quota', 429))).toEqual({
+      code: 'OVERLOADED',
+      category: 'quota_exhausted',
+      httpStatus: 429,
+    });
+    expect(classifyAiFailure(new AiProviderError('TIMEOUT', 'cloudflare', 'timeout'))).toEqual({
+      code: 'TIMEOUT',
+      category: 'timeout',
+    });
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      logAiFailure({
+        feature: 'ask',
+        provider: 'cloudflare',
+        stage: 'classify',
+        elapsedMs: 8012.4,
+        error: new AiProviderError('TIMEOUT', 'cloudflare', `${TEST_TOKEN} ${TEST_ACCOUNT_ID}`),
+      });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const line = String(warnSpy.mock.calls[0]?.[0] ?? '');
+      expect(line).toBe(
+        '[ai:error] feature=ask provider=cloudflare stage=classify code=TIMEOUT category=timeout status=none elapsedMs=8012',
+      );
+      expect(line).not.toContain(TEST_TOKEN);
+      expect(line).not.toContain(TEST_ACCOUNT_ID);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('normalizes surrounding quotes, whitespace, and duplicate Bearer prefix safely', async () => {
+    let capturedUrl = '';
+    let capturedAuth = '';
+    const provider = new CloudflareWorkersAiProvider({
+      accountId: `  "${TEST_ACCOUNT_ID}"  `,
+      apiToken: `  "Bearer ${TEST_TOKEN}"  `,
+      model: `  "${TEST_MODEL}"  `,
+      fetchImpl: async (url, init) => {
+        capturedUrl = String(url);
+        capturedAuth = new Headers(init?.headers).get('authorization') ?? '';
+        return makeJsonResponse({
+          success: true,
+          result: { response: '{"decision":"ALLOW"}' },
+        });
+      },
+    });
+    await provider.chat({ messages: [{ role: 'user', content: 'hi' }] });
+    expect(capturedUrl).toBe(
+      `https://api.cloudflare.com/client/v4/accounts/${TEST_ACCOUNT_ID}/ai/run/${TEST_MODEL}`,
+    );
+    expect(capturedAuth).toBe(`Bearer ${TEST_TOKEN}`);
   });
 });

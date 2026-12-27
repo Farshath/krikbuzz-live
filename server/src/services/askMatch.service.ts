@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { createConfiguredAiClient, isAnyAiConfigured, type BoundedAiClient } from './ai/ai.client';
+import { logAiFailure } from './ai/ai.logger';
 import { AiProviderError, type AiJsonSchema } from './ai/ai.types';
 import {
   createScorecardService,
@@ -806,13 +807,29 @@ export function createAskMatchService(options?: {
       }
 
       if (!classifier) {
+        logAiFailure({
+          feature: 'ask',
+          provider: 'none',
+          stage: 'init',
+          elapsedMs: 0,
+          overrideCode: 'NOT_CONFIGURED',
+          overrideCategory: 'config_error',
+        });
         throw new AppError(503, 'Ask the Match AI is temporarily unavailable.');
       }
 
       let classified: ClassifiedIntent;
+      const classifyStart = Date.now();
       try {
         classified = await classifier.classify(trimmed);
       } catch (error) {
+        logAiFailure({
+          feature: 'ask',
+          provider: error instanceof AiProviderError ? error.provider : 'unknown',
+          stage: 'classify',
+          elapsedMs: Date.now() - classifyStart,
+          error,
+        });
         if (error instanceof AiProviderError && error.code === 'OVERLOADED') {
           throw new AppError(503, 'AI assistant is busy right now. Please try again in a moment.');
         }

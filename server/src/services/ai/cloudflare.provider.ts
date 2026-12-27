@@ -26,6 +26,28 @@ interface CloudflareEnvelopeResponse {
 }
 
 /**
+ * Strips accidental whitespace and matching surrounding quotes pasted into hosting dashboards.
+ */
+export function normalizeEnvValue(raw: string): string {
+  let value = raw.trim();
+  if (
+    (value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
+    (value.startsWith("'") && value.endsWith("'") && value.length >= 2)
+  ) {
+    value = value.slice(1, -1).trim();
+  }
+  return value;
+}
+
+/**
+ * Normalizes a Cloudflare API token by stripping quotes/whitespace and any accidental
+ * duplicate leading `Bearer ` prefix so the header is always `Bearer <token>`.
+ */
+export function normalizeCloudflareToken(raw: string): string {
+  return normalizeEnvValue(raw).replace(/^bearer\s+/i, '').trim();
+}
+
+/**
  * Reusable backend-only Cloudflare Workers AI REST provider using native `fetch`.
  * Official endpoint: POST https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}
  *
@@ -42,9 +64,9 @@ export class CloudflareWorkersAiProvider implements AiChatProvider {
   private readonly fetchImpl: typeof fetch;
 
   constructor(config: CloudflareProviderConfig) {
-    this.accountId = config.accountId.trim();
-    this.apiToken = config.apiToken.trim();
-    this.model = config.model.trim();
+    this.accountId = normalizeEnvValue(config.accountId);
+    this.apiToken = normalizeCloudflareToken(config.apiToken);
+    this.model = normalizeEnvValue(config.model).replace(/^\/+/, '');
     this.fetchImpl = config.fetchImpl ?? fetch;
 
     if (!this.accountId || !this.apiToken || !this.model) {

@@ -234,6 +234,27 @@ export function createConfiguredAiClient(
   return new BoundedAiClient(createAiChatProvider(feature), options);
 }
 
+/**
+ * Emits a single sanitized startup line showing which AI features are configured.
+ * Never logs credentials, account IDs, API tokens, or URLs.
+ */
+export function logAiStartupDiagnostics(): void {
+  const activeProvider = isCloudflareConfigured()
+    ? 'cloudflare'
+    : isOllamaConfigured()
+      ? 'ollama'
+      : 'none';
+  const configured = activeProvider !== 'none';
+  const commentaryState = configured && env.aiCommentaryEnabled ? 'enabled' : 'disabled';
+  const extra =
+    activeProvider === 'cloudflare'
+      ? ` model=${env.cloudflareAiModel} accountIdLen=${env.cloudflareAccountId.length} tokenHadQuotes=${/^["']/.test(env.cloudflareApiToken)} tokenHadBearer=${/^bearer\s+/i.test(env.cloudflareApiToken)}`
+      : '';
+  console.log(
+    `[ai:config] provider=${activeProvider} moderation=${configured ? 'enabled' : 'disabled'} ask=${configured ? 'enabled' : 'disabled'} commentary=${commentaryState}${extra}`,
+  );
+}
+
 export function createOllamaAiClient(options?: BoundedAiClientOptions): BoundedAiClient {
   const provider = new OllamaChatProvider({
     baseUrl: env.ollamaBaseUrl,

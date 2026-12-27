@@ -5,6 +5,7 @@ import {
   isAnyAiConfigured,
   type BoundedAiClient,
 } from './ai/ai.client';
+import { logAiFailure } from './ai/ai.logger';
 import { AiProviderError, type AiJsonSchema } from './ai/ai.types';
 
 export type ModerationDecision =
@@ -142,6 +143,8 @@ export class OllamaModerationProvider implements ModerationProvider {
 
   async moderate(text: string, options?: { signal?: AbortSignal }): Promise<ModerationDecision> {
     const prompt = buildModerationPrompt(text);
+    const startedAt = Date.now();
+    const providerName = this.client.name;
 
     try {
       const response = await this.client.chat(
@@ -161,9 +164,17 @@ export class OllamaModerationProvider implements ModerationProvider {
 
       const decision = parseModerationDecisionJson(response.content);
       if (decision === null) {
+        logAiFailure({
+          feature: 'moderation',
+          provider: providerName,
+          stage: 'parse_decision',
+          elapsedMs: Date.now() - startedAt,
+          overrideCode: 'INVALID_RESPONSE',
+          overrideCategory: 'invalid_response',
+        });
         return {
           status: 'unavailable',
-          provider: this.name,
+          provider: providerName,
           reason: 'AI moderation returned an invalid response',
         };
       }
@@ -171,35 +182,42 @@ export class OllamaModerationProvider implements ModerationProvider {
       if (decision === 'BLOCK') {
         return {
           status: 'blocked',
-          provider: this.name,
+          provider: providerName,
           reason: 'Your message could not be posted because it violates community guidelines.',
         };
       }
 
       return {
         status: 'allowed',
-        provider: this.name,
+        provider: providerName,
       };
     } catch (error) {
+      logAiFailure({
+        feature: 'moderation',
+        provider: providerName,
+        stage: 'moderate',
+        elapsedMs: Date.now() - startedAt,
+        error,
+      });
       if (error instanceof AiProviderError) {
         if (error.code === 'OVERLOADED') {
           return {
             status: 'unavailable',
-            provider: this.name,
+            provider: providerName,
             reason: 'AI moderation is busy right now. Please try again in a moment.',
           };
         }
         if (error.code === 'TIMEOUT' || error.code === 'ABORTED') {
           return {
             status: 'unavailable',
-            provider: this.name,
+            provider: providerName,
             reason: 'AI moderation timed out. Please try again.',
           };
         }
       }
       return {
         status: 'unavailable',
-        provider: this.name,
+        provider: providerName,
         reason: 'AI moderation is temporarily unavailable. Please try again.',
       };
     }
