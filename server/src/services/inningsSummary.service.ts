@@ -11,7 +11,8 @@ import {
 import { formatOversFromLegalBalls } from '../utils/cricket';
 import { createConfiguredAiClient, isAnyAiConfigured, type BoundedAiClient } from './ai/ai.client';
 import { AiProviderError, type AiJsonSchema } from './ai/ai.types';
-import { DailyCommentaryBudget, estimateCloudflareNeurons } from './commentary/dailyBudget';
+import { DurablePostgresAiBudget } from './ai/postgresBudget';
+import { estimateCloudflareNeurons } from './commentary/dailyBudget';
 
 export const SUMMARY_FALLBACK_PROVIDER = 'fallback';
 
@@ -333,21 +334,19 @@ export interface InningsSummaryGenerator {
 
 export class BudgetedAiSummaryGenerator implements InningsSummaryGenerator {
   private readonly client: BoundedAiClient | null;
-  private readonly budget: DailyCommentaryBudget;
+  private readonly budget: DurablePostgresAiBudget;
   private readonly enabled: boolean;
   private readonly getActiveViewerCount: () => number;
   private readonly estimatedNeuronsPerCall: number;
 
   constructor(options: {
     client?: BoundedAiClient | null;
-    budget?: DailyCommentaryBudget;
+    budget?: DurablePostgresAiBudget;
     enabled?: boolean;
     getActiveViewerCount?: () => number;
     modelName?: string;
   } = {}) {
-    const hasDurableBudget =
-      env.aiProvider !== 'cloudflare' || !env.isProduction || Boolean(env.aiBudgetStatePath);
-    this.enabled = (options.enabled ?? env.aiSummaryEnabled) && hasDurableBudget;
+    this.enabled = options.enabled ?? env.aiSummaryEnabled;
     this.client =
       options.client !== undefined
         ? options.client
@@ -360,15 +359,15 @@ export class BudgetedAiSummaryGenerator implements InningsSummaryGenerator {
           : null;
     this.budget =
       options.budget ??
-      new DailyCommentaryBudget({
+      new DurablePostgresAiBudget({
+        feature: 'innings_summary',
         dailyLimit: env.aiSummaryDailyNeuronBudget,
-        statePath: env.aiBudgetStatePath,
       });
     this.getActiveViewerCount = options.getActiveViewerCount ?? (() => 1);
     this.estimatedNeuronsPerCall = estimateCloudflareNeurons(
       options.modelName ?? env.cloudflareCommentaryModel,
-      260,
-      70,
+      400,
+      120,
     );
   }
 
@@ -387,7 +386,8 @@ export class BudgetedAiSummaryGenerator implements InningsSummaryGenerator {
       return fallback;
     }
 
-    const reservation = this.budget.tryReserve(this.estimatedNeuronsPerCall);
+    const claimKey = `innings_summary:${input.inningsId}`;
+    const reservation = await this.budget.tryReserveForClaim(claimKey, this.estimatedNeuronsPerCall);
     if (!reservation.allowed) {
       return fallback;
     }
@@ -424,15 +424,17 @@ export class BudgetedAiSummaryGenerator implements InningsSummaryGenerator {
       });
       const parsed = aiSummaryOutputSchema.safeParse(JSON.parse(response.content));
       if (!parsed.success) {
-        reservation.release();
+        // Keep conservative reservation — upstream inference already ran.
+        await reservation.markClaimFailed();
         return fallback;
       }
       const check = validateInningsSummaryProse(parsed.data.summary, facts);
       if (!check.valid) {
-        reservation.release();
+        await reservation.markClaimFailed();
         return fallback;
       }
-      reservation.reconcile(this.estimatedNeuronsPerCall);
+      await reservation.reconcile(this.estimatedNeuronsPerCall);
+      await reservation.markClaimCompleted();
       return {
         summary: parsed.data.summary,
         provider: `${response.provider}:${response.model}`,
@@ -441,9 +443,11 @@ export class BudgetedAiSummaryGenerator implements InningsSummaryGenerator {
       };
     } catch (error) {
       if (error instanceof AiProviderError && error.code === 'OVERLOADED') {
-        this.budget.recordRateLimitBackoff();
+        await this.budget.recordRateLimitBackoff();
+        await reservation.release();
       }
-      reservation.release();
+      // On timeout / ambiguous failure, keep conservative reservation to avoid overspending.
+      await reservation.markClaimFailed();
       return fallback;
     }
   }

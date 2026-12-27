@@ -425,3 +425,30 @@ model PredictionPointLedger {
   @@index([userId, createdAt])
   @@map("prediction_point_ledger")
 }
+
+// ---------------------------------------------------------------------------
+// Phase 11E.2 — Durable PostgreSQL AI Budget & Duplicate Inference Claims
+// ---------------------------------------------------------------------------
+
+model AiDailyBudget {
+  feature      String
+  utcDate      String
+  usedNeurons  Float     @default(0)
+  backoffUntil DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@id([feature, utcDate])
+  @@map("ai_daily_budgets")
+}
+
+model AiInferenceClaim {
+  claimKey  String   @id
+  feature   String
+  status    String   @default("CLAIMED")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([feature, createdAt])
+  @@map("ai_inference_claims")
+}
