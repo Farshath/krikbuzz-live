@@ -21,7 +21,8 @@
     "test:ws-replay": "tsx src/scripts/testWebSocketReplay.ts",
     "eval:moderation": "tsx src/scripts/evalModeration.ts",
     "eval:commentary": "tsx src/scripts/evalCommentary.ts",
-    "eval:ask": "tsx src/scripts/evalAskMatch.ts"
+    "eval:ask": "tsx src/scripts/evalAskMatch.ts",
+    "smoke:cloudflare": "tsx src/scripts/smokeTestCloudflare.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",

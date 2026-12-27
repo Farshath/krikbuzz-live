@@ -9,7 +9,7 @@ import {
 import type { WicketType } from '../generated/prisma/client';
 import type { BallEventDTO } from '../types/cricket';
 import { formatOversFromLegalBalls } from '../utils/cricket';
-import { createOllamaAiClient, isOllamaConfigured, type BoundedAiClient } from './ai/ai.client';
+import { createConfiguredAiClient, isAnyAiConfigured, type BoundedAiClient } from './ai/ai.client';
 import { AiProviderError, type AiJsonSchema } from './ai/ai.types';
 
 export const FALLBACK_PROVIDER = 'fallback';
@@ -624,7 +624,7 @@ export class OllamaCommentaryGenerator implements CommentaryGenerator {
   private readonly maxRetries: number;
 
   constructor(
-    client: BoundedAiClient = createOllamaAiClient({
+    client: BoundedAiClient = createConfiguredAiClient('commentary', {
       maxConcurrent: env.aiCommentaryMaxConcurrent,
       maxQueueSize: env.aiCommentaryQueueSize,
       defaultTimeoutMs: env.aiCommentaryTimeoutMs,
@@ -1010,7 +1010,7 @@ export class CommentaryWorker {
     this.repository = options.repository ?? createPrismaCommentaryRepository();
     this.generator =
       options.generator ??
-      (isOllamaConfigured() && env.aiCommentaryEnabled
+      (isAnyAiConfigured() && env.aiCommentaryEnabled
         ? new OllamaCommentaryGenerator()
         : new FallbackOnlyCommentaryGenerator());
     this.eventPublisher = options.eventPublisher ?? matchEventPublisher;

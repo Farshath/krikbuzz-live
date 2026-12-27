@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { env } from '../config/env';
 import {
-  createOllamaAiClient,
-  isOllamaConfigured,
+  createConfiguredAiClient,
+  isAnyAiConfigured,
   type BoundedAiClient,
 } from './ai/ai.client';
 import { AiProviderError, type AiJsonSchema } from './ai/ai.types';
@@ -133,7 +133,7 @@ export class OllamaModerationProvider implements ModerationProvider {
   private readonly timeoutMs: number;
 
   constructor(
-    client: BoundedAiClient = createOllamaAiClient(),
+    client: BoundedAiClient = createConfiguredAiClient('moderation'),
     options?: { timeoutMs?: number },
   ) {
     this.client = client;
@@ -249,8 +249,9 @@ export async function runModerationWithTimeout(
 }
 
 export function createDefaultModerationProvider(): ModerationProvider {
-  if (isOllamaConfigured()) {
-    return new OllamaModerationProvider(createOllamaAiClient(), {
+  if (isAnyAiConfigured()) {
+    const client = createConfiguredAiClient('moderation');
+    return new OllamaModerationProvider(client, {
       timeoutMs: env.aiModerationTimeoutMs,
     });
   }

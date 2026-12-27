@@ -426,7 +426,8 @@ flowchart LR
   - Unknown `/api/*` routes always return JSON `404`; missing static assets with extensions (e.g. `/assets/missing.js`) return real `404 text/plain` (never `index.html`).
   - Client defaults to relative `'/api'` in production builds (`import.meta.env.PROD`) and derives `wss://` or `ws://` from `window.location`, keeping `VITE_API_URL`/`VITE_WS_URL` as explicit overrides.
   - Server binds `HOST` (`0.0.0.0`) and dynamic `PORT`, configures reverse-proxy trust strictly via validated `TRUST_PROXY` (`false`, integer hop count `0–10`, or `true`), and exposes `GET /api/ready` alongside unchanged `GET /api/health`.
-  - Multi-stage `Dockerfile` (`node:24-bookworm-slim`, non-root `node` user) + `.dockerignore` prepared without copying secrets. Hosted AI provider adapter interface (`createAiChatProvider`) prepared in `server/src/services/ai/ai.client.ts` while preserving local Ollama.
+  - Multi-stage `Dockerfile` (`node:24-bookworm-slim`, non-root `node` user) + `.dockerignore` prepared without copying secrets.
+  - **Portable AI provider factory (Phase 10E / 10E.3):** `createAiChatProvider(feature)` and `createConfiguredAiClient(feature)` in `server/src/services/ai/ai.client.ts` support both local **Ollama** (`ollama.provider.ts`) and hosted **Cloudflare Workers AI** (`cloudflare.provider.ts`, default verified model `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, official `POST /accounts/{account_id}/ai/run/{model}`, supporting both `result.response` and OpenAI-compatible `result.choices[0].message.content`, strict error sanitization for `401`/`403`/`404`/`410`/`429`/`5xx`, zero secret logging, and free-tier quota safeguard keeping cloud AI commentary disabled by default while moderation and Ask operate independently).
 
 ## Fan Engagement & Live Leaderboard Architecture (Phase 7)
 

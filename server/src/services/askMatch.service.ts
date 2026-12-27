@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { createOllamaAiClient, isOllamaConfigured, type BoundedAiClient } from './ai/ai.client';
+import { createConfiguredAiClient, isAnyAiConfigured, type BoundedAiClient } from './ai/ai.client';
 import { AiProviderError, type AiJsonSchema } from './ai/ai.types';
 import {
   createScorecardService,
@@ -158,7 +158,7 @@ export class OllamaAskIntentClassifier implements AskIntentClassifier {
   private readonly timeoutMs: number;
 
   constructor(
-    client: BoundedAiClient = createOllamaAiClient({
+    client: BoundedAiClient = createConfiguredAiClient('ask', {
       maxConcurrent: 1,
       maxQueueSize: 8,
       defaultTimeoutMs: 8000,
@@ -764,7 +764,7 @@ export function createAskMatchService(options?: {
 }): AskMatchService {
   const scorecardService = options?.scorecardService ?? createScorecardService();
   const classifier =
-    options?.classifier ?? (isOllamaConfigured() ? new OllamaAskIntentClassifier() : null);
+    options?.classifier ?? (isAnyAiConfigured() ? new OllamaAskIntentClassifier() : null);
 
   const cache = new Map<string, AskMatchResultDTO>();
 

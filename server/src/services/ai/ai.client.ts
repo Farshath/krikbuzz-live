@@ -5,6 +5,7 @@ import {
   type AiChatRequest,
   type AiChatResponse,
 } from './ai.types';
+import { CloudflareWorkersAiProvider } from './cloudflare.provider';
 import { OllamaChatProvider } from './ollama.provider';
 
 export interface BoundedAiClientOptions {
@@ -180,11 +181,39 @@ export function isOllamaConfigured(): boolean {
   return env.aiProvider === 'ollama' || env.moderationProvider === 'ollama';
 }
 
+export function isCloudflareConfigured(): boolean {
+  return (
+    env.aiProvider === 'cloudflare' &&
+    env.cloudflareAccountId.length > 0 &&
+    env.cloudflareApiToken.length > 0
+  );
+}
+
+export function isAnyAiConfigured(): boolean {
+  return isOllamaConfigured() || isCloudflareConfigured();
+}
+
+export type AiFeature = 'moderation' | 'ask' | 'commentary';
+
+function resolveCloudflareModel(feature?: AiFeature): string {
+  if (feature === 'moderation') return env.cloudflareModerationModel;
+  if (feature === 'ask') return env.cloudflareAskModel;
+  if (feature === 'commentary') return env.cloudflareCommentaryModel;
+  return env.cloudflareAiModel;
+}
+
 /**
- * Portable AI provider factory prepared for hosted OpenAI-compatible inference
- * in a later deployment phase while preserving local Ollama as the active provider.
+ * Portable AI provider factory supporting both local Ollama and hosted
+ * Cloudflare Workers AI without changing downstream service contracts.
  */
-export function createAiChatProvider(): AiChatProvider {
+export function createAiChatProvider(feature?: AiFeature): AiChatProvider {
+  if (isCloudflareConfigured()) {
+    return new CloudflareWorkersAiProvider({
+      accountId: env.cloudflareAccountId,
+      apiToken: env.cloudflareApiToken,
+      model: resolveCloudflareModel(feature),
+    });
+  }
   if (isOllamaConfigured()) {
     return new OllamaChatProvider({
       baseUrl: env.ollamaBaseUrl,
@@ -196,6 +225,13 @@ export function createAiChatProvider(): AiChatProvider {
     env.aiProvider,
     'No AI provider is configured on this server',
   );
+}
+
+export function createConfiguredAiClient(
+  feature?: AiFeature,
+  options?: BoundedAiClientOptions,
+): BoundedAiClient {
+  return new BoundedAiClient(createAiChatProvider(feature), options);
 }
 
 export function createOllamaAiClient(options?: BoundedAiClientOptions): BoundedAiClient {

@@ -421,6 +421,15 @@ Key production environment variable **names**: `PORT`, `HOST` (`0.0.0.0`), `TRUS
 
 *(Note: 35 days at 1 delivery / 2s requires ~1.41 GB storage for `balls` + `commentaries` and ~16.6M tokens/day for 24×7 AI commentary. Hosted AI provider integration and cloud deployment are pending Phase 10C.)*
 
+### Cloudflare Workers AI (Phase 10E.3 — Verified Hosted Free Tier Option)
+Krikbuzz Live supports **Cloudflare Workers AI** (`10,000` free neurons/day) alongside local Ollama via the same backend-only AI abstraction:
+
+- Required server environment variable **names**: `AI_PROVIDER=cloudflare`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_AI_MODEL` (default: **`@cf/meta/llama-3.3-70b-instruct-fp8-fast`** — verified 4/4 real smoke test: respectful mod `1853ms`, abusive mod `779ms`, Ask `TOP_SCORER` `1260ms`, commentary `1664ms`). `MODERATION_PROVIDER` does **not** need to be changed when `AI_PROVIDER=cloudflare` is set.
+- Optional per-feature overrides: `CLOUDFLARE_MODERATION_MODEL`, `CLOUDFLARE_ASK_MODEL`, `CLOUDFLARE_COMMENTARY_MODEL`.
+- Active verified alternative: `@cf/qwen/qwen3-30b-a3b-fp8` (`4,625` in / `30,475` out neurons per M tokens). *(Note: `llama-3.2-3b-instruct` and `llama-3.1-8b-instruct-fp8-fast` were deprecated/removed Nov 20, 2026 with HTTP `410`.)*
+- **Quota safeguard:** Cloud AI commentary defaults to **disabled** (`AI_COMMENTARY_ENABLED=false`) on Cloudflare because 43,200 deliveries/day exceeds 10,000 neurons/day (`~741,250 neurons/day` on `llama-3.3-70b-instruct-fp8-fast`), while moderation (`~1,043 neurons/day`) and Ask the Match (`~2,287 neurons/day`) operate independently within **`~33.3%`** of the free allowance.
+- Local isolated smoke test (max 4 API calls, zero DB writes, never prints secrets): `npm.cmd run smoke:cloudflare --workspace=server`
+
 ## AI Usage Log
 
 See [docs/AI_USAGE_LOG.md](./docs/AI_USAGE_LOG.md) for the chronological log of AI-assisted work, verification steps, and manual review notes.
