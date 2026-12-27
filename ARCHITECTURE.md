@@ -503,4 +503,9 @@ flowchart LR
   - Public `GET /api/matches/:id/scoreboard` & `/scorecard`: **network-first** with cache fallback when offline.
 - **Monotonic snapshot storage:** `shouldReplaceOfflineSnapshot()` guarantees higher `cycleNumber` always wins and same-cycle updates require `lastSequence >= existing.lastSequence`. Invalid/corrupted IndexedDB payloads are discarded safely via `parseStoredOfflineSnapshot()`.
 - **Strict privacy boundary:** Service worker rejects non-`GET`, cross-origin, `/ws`, `/api/auth/*`, `/api/admin/*`, `/chat`, `/ask`, `/predictions`, `/participation`, and `/simulate` requests so tokens, cookies, and mutations are never cached or queued.
-- **Known limitation:** Only the last successfully loaded public scorecard is available offline; live WebSocket updates, auth, chat, predictions, and Ask the Match require connectivity.
+- **Known limitation:** Only the last successfully loaded public scorecard is available offline; live WebSocket updates, auth, chat, predictions, and Ask the Match require connectivity. Mid-innings with no cached current-over balls, `This Over` honestly displays `"Current-over deliveries unavailable offline."` rather than `0/6 legal`.
+
+## Voice Ask the Match Architecture (Phase 11D)
+
+- **Zero-dependency client-side integration:** `client/src/utils/voiceSpeech.ts` (feature detection, cricket pronunciation formatter, error mapping, offline over guard) + `client/src/hooks/useVoiceAsk.ts` (explicit-click `SpeechRecognition`/`webkitSpeechRecognition` in `en-IN`, `speechSynthesis` playback with overlap prevention and unmount cleanup) wired into `AskMatchPanel.tsx`.
+- **Reuses existing AI endpoint:** Submits editable transcripts directly to `POST /api/matches/:id/ask` — zero backend changes, zero audio uploads, zero service worker caching of transcripts or answers.

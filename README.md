@@ -249,7 +249,16 @@ A multi-stage `Dockerfile` and `.dockerignore` are also provided at the reposito
 - **Proxy configuration (`TRUST_PROXY`):** Render emits `X-Forwarded-For`, triggering `ERR_ERL_UNEXPECTED_X_FORWARDED_FOR` when `TRUST_PROXY` is unset. Setting `TRUST_PROXY=1` on Render (and verifying hop count across two networks without logging raw IPs) resolves this cleanly without blindly trusting arbitrary forwarded headers.
 - **Database SSL warning:** `pg` logs a forward-compatibility warning when `sslmode=require` is used; switching Neon URLs to `sslmode=verify-full` preserves strict TLS verification and silences the warning.
 - **Dependency advisories:** `npm audit` reports transitive advisories inside `prisma@7` (`effect`, unused `mysql2`), `zod@3` (mitigated by `100kb` JSON limit and strict max-length schemas), and dev-only `vitest@3` (`tinypool`, `@vitest/mocker`). All fixes require breaking major upgrades (`prisma@8`, `zod@4`, `vitest@5`) and are intentionally deferred post-submission.
-- **Optional features not implemented:** Redis multi-instance WebSocket scaling, AI innings summaries, voice Ask the Match, and wicket push notifications.
+- **Optional features not implemented:** Redis multi-instance WebSocket scaling, AI innings summaries, and wicket push notifications.
+
+---
+
+## Voice Ask the Match (Phase 11D)
+
+- **Browser-native Web Speech API:** Uses `SpeechRecognition` / `webkitSpeechRecognition` (`en-IN` default locale) for microphone input and `speechSynthesis` for optional spoken playback (`Auto-speak` defaults **off**). Zero external audio APIs, zero backend audio uploads, zero new dependencies.
+- **User control & privacy:** The microphone activates **only** on explicit button click, shows clear listening/processing/idle states with Stop & Cancel controls, populates the editable input before submission, and includes a speaker Play/Stop toggle on every AI answer (pronouncing `142/4` as `"142 for 4"`, `15.4 ov` as `"15 point 4 ov"`, without altering displayed numbers). Speech recognition may use an external browser-provided service; Krikbuzz Live never records or stores audio.
+- **Graceful fallbacks:** Unsupported browsers, denied microphone permissions, no-speech errors, and offline states show clear guidance while keeping typed Ask fully functional. Voice/Ask responses are never cached by the service worker.
+- **Manual microphone testing:** Click the microphone button inside **Ask the Match** on Chrome/Edge, grant permission, speak `"Who is the top scorer?"`, edit if desired, tap **Send**, and click the speaker icon to hear the grounded answer.
 
 ---
 

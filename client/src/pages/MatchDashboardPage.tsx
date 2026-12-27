@@ -151,6 +151,7 @@ export function MatchDashboardPage() {
         currentLegalBalls={snapshot.legalBalls}
         currentInnings={snapshot.inningsNumber}
         currentCycle={snapshot.cycleNumber}
+        isOffline={isOffline || isShowingOfflineSnapshot}
       />
 
       <MatchTabs activeTab={activeTab} onChange={setActiveTab} />
@@ -177,6 +178,7 @@ export function MatchDashboardPage() {
               matchId={matchId}
               currentCycle={snapshot.cycleNumber}
               currentSequence={lastSequence}
+              isOffline={isOffline || isShowingOfflineSnapshot}
             />
             <FanChatPanel
               matchId={matchId}

@@ -1,11 +1,13 @@
 import type { BallEvent } from '../../types/match';
 import { extractCurrentOverBalls, getBallChip } from '../../utils/cricketFormatters';
+import { shouldShowOfflineOverUnavailable } from '../../utils/voiceSpeech';
 
 interface CurrentOverProps {
   balls: BallEvent[];
   currentLegalBalls: number;
   currentInnings: number;
   currentCycle: number;
+  isOffline?: boolean;
 }
 
 export function CurrentOver({
@@ -13,9 +15,15 @@ export function CurrentOver({
   currentLegalBalls,
   currentInnings,
   currentCycle,
+  isOffline = false,
 }: CurrentOverProps) {
   const overInfo = extractCurrentOverBalls(balls, currentLegalBalls, currentInnings, currentCycle);
   const remainingLegalSlots = Math.max(0, 6 - overInfo.legalCount);
+  const showOfflineUnavailable = shouldShowOfflineOverUnavailable(
+    isOffline,
+    overInfo.balls.length,
+    currentLegalBalls,
+  );
 
   return (
     <section
@@ -29,14 +37,22 @@ export function CurrentOver({
             Over {overInfo.overNumber + 1}
           </span>
         </div>
-        <p className="text-xs font-medium text-slate-300 tabular-nums">
-          {overInfo.overRuns} {overInfo.overRuns === 1 ? 'run' : 'runs'}
-          <span className="text-slate-500"> · {overInfo.legalCount}/6 legal</span>
-        </p>
+        {showOfflineUnavailable ? (
+          <p className="text-xs font-medium text-slate-400">Offline</p>
+        ) : (
+          <p className="text-xs font-medium text-slate-300 tabular-nums">
+            {overInfo.overRuns} {overInfo.overRuns === 1 ? 'run' : 'runs'}
+            <span className="text-slate-500"> · {overInfo.legalCount}/6 legal</span>
+          </p>
+        )}
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2" role="list" aria-label="Deliveries in current over">
-        {overInfo.balls.length === 0 ? (
+        {showOfflineUnavailable ? (
+          <span className="text-xs text-slate-400">
+            Current-over deliveries unavailable offline. Reconnect to view live ball-by-ball updates.
+          </span>
+        ) : overInfo.balls.length === 0 ? (
           <span className="text-xs text-slate-400">Waiting for the first delivery of this over...</span>
         ) : (
           overInfo.balls.map((ball) => {
