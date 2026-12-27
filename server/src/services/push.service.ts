@@ -1,4 +1,4 @@
-import webPush from 'web-push';
+import * as webPush from 'web-push';
 import { z } from 'zod';
 import { getPrismaClient } from '../config/database';
 import { env } from '../config/env';

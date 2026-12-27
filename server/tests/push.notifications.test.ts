@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import * as realWebPush from 'web-push';
 import {
   buildWicketNotificationPayload,
   isTrustedPushEndpoint,
@@ -263,5 +264,11 @@ describe('Phase 11F — Wicket Web Push Notifications', () => {
     expect(sw).toContain("addEventListener('notificationclick'");
     expect(sw).toContain('|push)');
     expect(sw).toContain('showNotification');
+  });
+
+  it('exposes real web-push named runtime functions without default-import interop failure', () => {
+    expect(typeof realWebPush.generateVAPIDKeys).toBe('function');
+    expect(typeof realWebPush.setVapidDetails).toBe('function');
+    expect(typeof realWebPush.sendNotification).toBe('function');
   });
 });

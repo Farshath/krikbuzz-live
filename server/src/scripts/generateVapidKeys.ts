@@ -1,4 +1,4 @@
-import webPush from 'web-push';
+import * as webPush from 'web-push';
 
 /**
  * Generates a fresh VAPID keypair locally for Web Push notifications.
